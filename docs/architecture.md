@@ -1,0 +1,95 @@
+# Architecture
+
+Static site, no build step. Three.js r166 is vendored in `vendor/` and
+resolved via an import map in `index.html`.
+
+## Coordinate system
+
+`js/geo.js` defines a local metric frame: origin at the Harbour Bridge
+(-33.8523, 151.2108), `+x` east, `+z` south, `+y` up, units metres
+(equirectangular approximation — fine at city scale). The modelled
+extent is lat -33.55…-34.12, lon 150.95…151.35 (≈37 × 63 km).
+
+## Data pipeline (`scripts/bake-data.mjs`)
+
+Dev-time only; the site consumes the baked artifacts in `data/`.
+
+Inputs are fetched by `scripts/fetch-osm.sh` (exact Overpass queries live
+there) into the gitignored `.osm-cache/` dir (override with `$OSM_CACHE`);
+the terrarium tiles are cached alongside them by the bake itself:
+- `coastline.json` — `natural=coastline` ways. **Note:** OSM maps Sydney
+  Harbour itself as `natural=water` polygons; the coastline closes
+  across the Heads.
+- `water.json` — `natural=water` ways/relations (river/estuary/bay/
+  harbour/lagoon/canal/lake/reservoir classes). Multipolygon outers are
+  punched out of the land, inners re-added as islands.
+- `islands.json` — `place=island|islet` polygons (Goat Island, Fort
+  Denison etc. are mapped this way, not as coastline).
+- `roads_cbd.json` / `arterials.json` — highway ways; tunnels dropped.
+- `buildings.json` — footprints + height/levels tags for the CBD box;
+  footprints near custom landmark models are excluded (see `EXCLUDE`).
+- `parks.json` — parks/green space for the inner area.
+- Terrarium elevation PNGs (AWS `elevation-tiles-prod`, z12), decoded
+  with pngjs.
+
+Processing:
+1. Stitch coastline ways into chains, simplify (Douglas-Peucker, 6 m),
+   clip to the extent, close land polygons along the border walking
+   counter-clockwise (OSM convention: land is left of a coastline way).
+2. Assemble water multipolygons (endpoint-matching with reversal,
+   small gaps tolerated), clip (Sutherland-Hodgman), area-filter.
+3. Rasterise a land mask (per-polygon even-odd scanline — water
+   relations overlap, e.g. "Sydney Harbour" ⊃ "Port Jackson", so they
+   must not cancel), then sample bilinear elevation into a 768×1280
+   Int16 grid: land clamped ≥ +1.5 m, water ≤ -4 m. Sub-cell islands
+   keep at least one cell. A median despike pass removes DEM glitch
+   pixels (up to +370 m spikes in the source data).
+4. Roads/buildings/parks → local-metre polylines/polygons, rounded to
+   0.1 m.
+
+Outputs: `coastline.json` (land/water/island polygons), `heightmap.bin`
+(+ `.json` meta), `roads_cbd.json`, `arterials.json`, `buildings.json`,
+`parks.json`.
+
+## Runtime modules (`js/`)
+
+`main.js` sets up renderer/camera/MapControls/HUD and dynamically
+imports world modules — a broken module logs a warning instead of
+taking the scene down. Each module exports `build(ctx)` and may attach
+`userData.update(dt, dayCycle, scene)` for per-frame work.
+
+- `heightfield.js` — singleton fetch of the heightmap; bilinear
+  `heightAt(x,z)` shared by terrain/roads/buildings.
+- `terrain.js` — 60 chunked meshes (frustum culling), vertex-coloured:
+  bush on high/steep ground, warm suburb tones on the flats, sand at
+  the waterline, parks painted green via point-in-polygon.
+- `water.js` — one large plane at y=0 with a cheap ripple/specular
+  shader; the coastline is wherever terrain dips below it.
+- `roads.js` — per-class merged ribbon geometry draped on the terrain;
+  water crossings interpolate between shore heights (bridges); the
+  Harbour Bridge corridor is excluded (the model supplies the deck).
+- `buildings.js` — one merged extrusion mesh for OSM footprints +
+  60k-instance box mesh for procedural suburbs (density falls off with
+  distance from the CBD; slope/water/bushland excluded). Night windows
+  via an `onBeforeCompile` shader patch (per-storey/bay emissive hash).
+- `lighting.js` — `DayCycle`: keyframed sky/sun/ambient colour stops,
+  gradient sky dome, sun/moon/hemisphere lights, fog; `nightFactor`
+  drives all night lighting.
+- `landmarks/index.js` — declarative placement table (module, factory,
+  lat/lon, ground height, heading). Landmark contract: factory returns
+  a THREE.Group in metres, y=0 at ground, built facing -z = north;
+  optional `userData.setNight(f)` and `userData.update(dt)`.
+
+## Debug bridge
+
+`main.js` listens for `x-debug` CustomEvents (`landmarks`, `scene`,
+`cam`, `hour`, `pick`) and writes JSON to a hidden `#debug-out` node —
+usable from isolated-world tooling (browser extensions/preview drivers)
+that can't touch page globals.
+
+## Known simplifications
+
+- Terrain cells are ~48 m — small bays/inlets are chunky close-up.
+- Suburb buildings are procedural boxes outside the CBD data box.
+- Ferry wakes/routes are stylised; routes are hand-picked waypoints.
+- No trees/vegetation meshes yet; bushland is a terrain colour.

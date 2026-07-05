@@ -1,0 +1,83 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0a1420;
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+#app, #app canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(8, 18, 30, 0.72);
+  backdrop-filter: blur(6px);
+  color: #dfeaf4;
+  user-select: none;
+  min-width: 230px;
+}
+
+#hud-title {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+#clock {
+  font-variant-numeric: tabular-nums;
+  width: 3.2em;
+  opacity: 0.9;
+}
+
+#time-slider {
+  flex: 1;
+}
+
+#play-toggle {
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+#play-toggle:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+#goto {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.12);
+  color: inherit;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+#goto option {
+  color: #222;
+}
+
+#hud-help {
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.55;
+}

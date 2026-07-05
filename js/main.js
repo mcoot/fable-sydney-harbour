@@ -1,0 +1,230 @@
+import * as THREE from 'three';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { toLocal } from './geo.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DayCycle } from './lighting.js';
+import { createWater } from './water.js';
+
+const app = document.getElementById('app');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(
+  55, window.innerWidth / window.innerHeight, 2, 120000
+);
+
+// Start looking at the bridge/opera house from the north-east, elevated.
+camera.position.set(2600, 1800, -2600);
+
+const controls = new MapControls(camera, renderer.domElement);
+controls.target.set(300, 0, 500);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 60;
+controls.maxDistance = 45000;
+controls.zoomToCursor = true;
+
+// Environment map so metallic materials (bridge steel, tower glass) have
+// something to reflect; intensity follows the day cycle.
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+}
+
+const dayCycle = new DayCycle(scene, renderer);
+const water = createWater();
+scene.add(water);
+
+// --- World modules -------------------------------------------------------
+// Each module exports build(ctx) -> Object3D | Object3D[] | null and is
+// loaded independently, so a missing/broken module never takes the app down.
+const ctx = { scene, renderer, dayCycle, THREE, toLocal };
+const updatables = [water];
+
+const WORLD_MODULES = [
+  './terrain.js',
+  './roads.js',
+  './buildings.js',
+  './landmarks/index.js',
+];
+
+for (const path of WORLD_MODULES) {
+  import(path)
+    .then(async (m) => {
+      const built = await m.build(ctx);
+      const objs = Array.isArray(built) ? built : built ? [built] : [];
+      for (const o of objs) {
+        scene.add(o);
+        if (o.userData.update) updatables.push(o);
+      }
+    })
+    .catch((err) => console.warn(`[world] ${path} not loaded:`, err.message));
+}
+
+// --- HUD ------------------------------------------------------------------
+const slider = document.getElementById('time-slider');
+const clock = document.getElementById('clock');
+const playBtn = document.getElementById('play-toggle');
+const gotoSel = document.getElementById('goto');
+
+let playing = false;
+
+function fmtHour(h) {
+  const hh = Math.floor(h) % 24;
+  const mm = Math.floor((h % 1) * 60);
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function setHour(h) {
+  dayCycle.setHour(h);
+  slider.value = h;
+  clock.textContent = fmtHour(h);
+}
+slider.addEventListener('input', () => {
+  playing = false;
+  playBtn.textContent = '▶ cycle';
+  setHour(parseFloat(slider.value));
+});
+playBtn.addEventListener('click', () => {
+  playing = !playing;
+  playBtn.textContent = playing ? '⏸ cycle' : '▶ cycle';
+});
+
+// Fly-to points of interest (camera offset chosen per site).
+const POIS = [
+  { name: 'Harbour Bridge', lat: -33.8523, lon: 151.2108, dist: 1400 },
+  { name: 'Opera House', lat: -33.8568, lon: 151.2153, dist: 900 },
+  { name: 'Sydney CBD', lat: -33.8705, lon: 151.2093, dist: 2600 },
+  { name: 'Luna Park', lat: -33.8478, lon: 151.2097, dist: 800 },
+  { name: 'Barangaroo', lat: -33.8636, lon: 151.2016, dist: 1500 },
+  { name: 'Manly & North Head', lat: -33.8000, lon: 151.2850, dist: 4000 },
+  { name: 'The Heads', lat: -33.8330, lon: 151.2800, dist: 5000 },
+  { name: 'Parramatta', lat: -33.8136, lon: 151.0034, dist: 3000 },
+  { name: 'Botany Bay', lat: -33.9950, lon: 151.1850, dist: 9000 },
+  { name: 'Cronulla', lat: -34.0540, lon: 151.1530, dist: 4000 },
+];
+for (const p of POIS) {
+  const opt = document.createElement('option');
+  opt.value = p.name;
+  opt.textContent = p.name;
+  gotoSel.appendChild(opt);
+}
+
+const flyState = { active: false, t: 0, fromPos: new THREE.Vector3(), toPos: new THREE.Vector3(), fromTgt: new THREE.Vector3(), toTgt: new THREE.Vector3() };
+
+gotoSel.addEventListener('change', () => {
+  const p = POIS.find((q) => q.name === gotoSel.value);
+  if (!p) return;
+  const { x, z } = toLocal(p.lat, p.lon);
+  flyState.fromPos.copy(camera.position);
+  flyState.fromTgt.copy(controls.target);
+  flyState.toTgt.set(x, 0, z);
+  // Approach from the south-east at ~35 degrees elevation.
+  flyState.toPos.set(x + p.dist * 0.55, p.dist * 0.6, z + p.dist * 0.55);
+  flyState.t = 0;
+  flyState.active = true;
+  gotoSel.selectedIndex = 0;
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// --- Frame loop -----------------------------------------------------------
+const timer = new THREE.Clock();
+
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(timer.getDelta(), 0.1);
+
+  if (playing) {
+    setHour((dayCycle.hour + dt * 0.6) % 24); // ~40s per full day
+  }
+
+  if (flyState.active) {
+    flyState.t = Math.min(1, flyState.t + dt / 1.8);
+    const e = flyState.t * flyState.t * (3 - 2 * flyState.t); // smoothstep
+    camera.position.lerpVectors(flyState.fromPos, flyState.toPos, e);
+    controls.target.lerpVectors(flyState.fromTgt, flyState.toTgt, e);
+    if (flyState.t >= 1) flyState.active = false;
+  }
+
+  for (const u of updatables) u.userData.update?.(dt, dayCycle, scene);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+setHour(13);
+frame();
+
+// Debug bridge: dev tooling dispatches `x-debug` CustomEvents on window and
+// reads the JSON reply from #debug-out (works across isolated JS worlds).
+const dbgOut = document.createElement('div');
+dbgOut.id = 'debug-out';
+dbgOut.style.display = 'none';
+document.body.appendChild(dbgOut);
+window.addEventListener('x-debug', (e) => {
+  const d = e.detail || {};
+  let out = null;
+  try {
+    if (d.cmd === 'landmarks') {
+      const lm = scene.getObjectByName('landmarks');
+      out = lm ? lm.children.map((c) => ({
+        name: c.name || c.children[0]?.name || '?',
+        pos: [c.position.x, c.position.y, c.position.z].map((v) => Math.round(v)),
+        kids: c.children.length,
+      })) : 'no landmarks group';
+    } else if (d.cmd === 'scene') {
+      out = scene.children.map((c) => `${c.name || c.type}:${c.children.length}`);
+      let tris = 0;
+      scene.traverse((o) => {
+        if (o.isMesh || o.isInstancedMesh) {
+          const g = o.geometry;
+          const n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+          tris += o.isInstancedMesh ? n * o.count : n;
+        }
+      });
+      out.push('tris=' + Math.round(tris));
+    } else if (d.cmd === 'cam') {
+      camera.position.set(d.pos[0], d.pos[1], d.pos[2]);
+      controls.target.set(d.tgt[0], d.tgt[1], d.tgt[2]);
+      controls.update();
+      out = 'ok';
+    } else if (d.cmd === 'hour') {
+      setHour(d.hour);
+      out = 'ok';
+    } else if (d.cmd === 'shot') {
+      renderer.render(scene, camera);
+      renderer.domElement.toBlob((blob) => {
+        fetch(d.path || 'docs/screenshot.png', { method: 'PUT', body: blob })
+          .then((r) => { dbgOut.textContent = JSON.stringify('saved ' + r.status); });
+      }, 'image/png');
+      out = 'saving';
+    } else if (d.cmd === 'pick') {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(d.ndc[0], d.ndc[1]), camera);
+      const hits = ray.intersectObjects(scene.children, true);
+      out = hits.slice(0, 3).map((h) => {
+        const chain = [];
+        let o = h.object;
+        while (o) { chain.unshift(o.name || o.type); o = o.parent; }
+        return { chain: chain.join('>'), pt: [h.point.x, h.point.y, h.point.z].map((v) => Math.round(v)) };
+      });
+    }
+  } catch (err) {
+    out = 'ERR: ' + err.message;
+  }
+  dbgOut.textContent = JSON.stringify(out);
+});

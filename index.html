@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sydney Harbour 3D</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/controls/OrbitControls.js": "./vendor/OrbitControls.js",
+        "three/addons/controls/MapControls.js": "./vendor/MapControls.js",
+        "three/addons/environments/RoomEnvironment.js": "./vendor/RoomEnvironment.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="hud">
+    <div id="hud-title">Sydney Harbour</div>
+    <label class="hud-row">
+      <span id="clock">12:00</span>
+      <input id="time-slider" type="range" min="0" max="24" step="0.05" value="13" />
+    </label>
+    <div class="hud-row">
+      <button id="play-toggle" title="Play / pause the day cycle">▶ cycle</button>
+      <select id="goto">
+        <option value="" disabled selected>Fly to…</option>
+      </select>
+    </div>
+    <div id="hud-help">drag: pan · right-drag: rotate · scroll: zoom</div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

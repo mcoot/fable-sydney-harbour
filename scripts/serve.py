@@ -29,5 +29,6 @@ class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8873
+    import os
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get('PORT', 8873))
     http.server.ThreadingHTTPServer(('127.0.0.1', port), NoCacheHandler).serve_forever()

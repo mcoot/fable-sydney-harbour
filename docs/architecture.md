@@ -79,6 +79,14 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   lat/lon, ground height, heading). Landmark contract: factory returns
   a THREE.Group in metres, y=0 at ground, built facing -z = north;
   optional `userData.setNight(f)` and `userData.update(dt)`.
+  `landmarks/harbour.js` holds the small east-harbour sites (Fort
+  Denison, Hornby/Macquarie lighthouses, Watsons Bay wharf, Bradleys
+  Head mast, Taronga, Garden Island ships, Rose Bay seaplanes, Shark
+  Island); `landmarks/manly.js` holds Manly wharf, St Patrick's, and an
+  "absolute" module (like `ferries.js`) that terrain-follows via the
+  heightfield for the Norfolk pine rows, the Quarantine Station and the
+  North Head lookout. Anchors are matched to the baked heightmap's
+  coastline, which is coarser than reality (e.g. South Head's tip).
 
 ## Debug bridge
 
@@ -92,4 +100,5 @@ that can't touch page globals.
 - Terrain cells are ~48 m — small bays/inlets are chunky close-up.
 - Suburb buildings are procedural boxes outside the CBD data box.
 - Ferry wakes/routes are stylised; routes are hand-picked waypoints.
-- No trees/vegetation meshes yet; bushland is a terrain colour.
+- No broad vegetation meshes; bushland is a terrain colour (the only
+  modelled trees are landmark accents, e.g. the Manly Norfolk pines).

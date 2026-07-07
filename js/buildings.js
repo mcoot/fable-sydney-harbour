@@ -66,32 +66,53 @@ export async function build(ctx) {
   for (const b of data.buildings) {
     const poly = b.p;
     if (poly.length < 3) continue;
+    // Normalise winding: the wall/roof index patterns below assume clockwise
+    // order in the x/z plane (negative shoelace area). OSM ways arrive in
+    // both orders, and the wrong one renders the building inside-out.
+    let area = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, az] = poly[i];
+      const [bx, bz] = poly[(i + 1) % poly.length];
+      area += ax * bz - bx * az;
+    }
+    if (area > 0) poly.reverse();
+
     let cx = 0, cz = 0;
     for (const [x, z] of poly) { cx += x; cz += z; }
     cx /= poly.length;
     cz /= poly.length;
-    const ground = hf.heightAt(cx, cz);
-    if (ground <= 0.5) continue; // never build in the water
+    // Sample terrain over the whole footprint: the roof sits relative to the
+    // highest corner so sloped sites never swallow the building, and walls
+    // extend below the lowest corner so no gap opens downhill.
+    let gMin = hf.heightAt(cx, cz);
+    let gMax = gMin;
+    for (const [x, z] of poly) {
+      const g = hf.heightAt(x, z);
+      if (g < gMin) gMin = g;
+      if (g > gMax) gMax = g;
+    }
+    if (gMax <= 0.5) continue; // never build in the water
 
-    const yBase = ground - 1.5; // sink slightly into terrain
-    const yTop = ground + b.h;
+    const yBase = gMin - 1; // sink slightly into terrain
+    const yTop = gMax + b.h;
     c.setHex(FACADES[Math.floor(rng() * FACADES.length)]);
     if (b.h > 90) c.setHex(0x9fb4c4); // towers read as glass
     else if (b.h > 40) c.setHex(0xa9b2b8);
     const shade = 0.88 + rng() * 0.2;
 
-    const base = positions.length / 3;
     const n = poly.length;
-    // wall vertices: two rings
-    for (const [x, z] of poly) positions.push(x, yBase, z);
-    for (const [x, z] of poly) positions.push(x, yTop, z);
-    for (let i = 0; i < n * 2; i++) {
-      // walls slightly darker than roof
-      colors.push(c.r * shade * 0.92, c.g * shade * 0.92, c.b * shade * 0.92);
-    }
+    // walls: each edge gets its own quad (4 vertices) so vertex normals stay
+    // flat per facade instead of averaging around corners
     for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      indices.push(base + i, base + j, base + n + i, base + j, base + n + j, base + n + i);
+      const [x0, z0] = poly[i];
+      const [x1, z1] = poly[(i + 1) % n];
+      const base = positions.length / 3;
+      positions.push(x0, yBase, z0, x1, yBase, z1, x0, yTop, z0, x1, yTop, z1);
+      for (let k = 0; k < 4; k++) {
+        // walls slightly darker than roof
+        colors.push(c.r * shade * 0.92, c.g * shade * 0.92, c.b * shade * 0.92);
+      }
+      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
     // roof fan (works for convex-ish; slight artefacts on concave roofs are
     // invisible at city scale)
@@ -165,8 +186,16 @@ export async function build(ctx) {
     const dCBD = Math.hypot(x - 300, z - 1500) / 1000; // km-ish
     const dPar = Math.hypot(x + 19200, z - 4200) / 1000;
     let density = Math.max(1 / (1 + dCBD * 0.16), 0.8 / (1 + dPar * 0.3));
-    const slope = Math.abs(hf.heightAt(x + 40, z) - hf.heightAt(x - 40, z)) / 80 +
-                  Math.abs(hf.heightAt(x, z + 40) - hf.heightAt(x, z - 40)) / 80;
+    const hE = hf.heightAt(x + 40, z);
+    const hW = hf.heightAt(x - 40, z);
+    const hS = hf.heightAt(x, z + 40);
+    const hN = hf.heightAt(x, z - 40);
+    // keep clear of the waterline: no boxes on beaches or tiny islands
+    // (the wider ring catches islands big enough to pass the 40 m test)
+    if (hE <= 0 || hW <= 0 || hS <= 0 || hN <= 0) continue;
+    if (hf.heightAt(x + 90, z) <= 0 || hf.heightAt(x - 90, z) <= 0 ||
+        hf.heightAt(x, z + 90) <= 0 || hf.heightAt(x, z - 90) <= 0) continue;
+    const slope = Math.abs(hE - hW) / 80 + Math.abs(hS - hN) / 80;
     if (slope > 0.35) continue;
     if (y > 120) density *= 0.25; // upper ridges: mostly bush
     if (rng2() > density) continue;
@@ -179,7 +208,8 @@ export async function build(ctx) {
       : 12 + rng2() * 18; // houses vs flats
     const wx = 9 + rng2() * 9;
     const wz = 9 + rng2() * 9;
-    v.set(x, y + hgt / 2 - 0.8, z);
+    // lift by local slope so the uphill side isn't buried
+    v.set(x, y + slope * 9 + hgt / 2 - 0.8, z);
     q.setFromAxisAngle(up, rng2() * Math.PI);
     s.set(wx, hgt, wz);
     m.compose(v, q, s);

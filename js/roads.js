@@ -10,10 +10,20 @@ const MAX_SEG = 70; // subdivide long segments to follow terrain
 
 // The Harbour Bridge corridor: the custom bridge model supplies the deck and
 // approaches, so motorway/primary ways here would duplicate it (a fat ribbon
-// lerping shore-to-shore). Clip major-road points inside the corridor.
-const BRIDGE_BOX = { minX: -100, maxX: 120, minZ: -900, maxZ: 720 };
+// lerping shore-to-shore). Clip major-road points inside the corridor, which
+// runs at the bridge's real heading (~27.5 deg east of north, matching the
+// OSM Bradfield Highway crossing and the bridge model in landmarks/index.js).
+const BRIDGE_CENTER = { x: 0, z: 5 };
+const BRIDGE_HEADING = (27.5 * Math.PI) / 180;
+const BRIDGE_AXIS = { x: Math.sin(BRIDGE_HEADING), z: -Math.cos(BRIDGE_HEADING) };
+const CORRIDOR_HALF_LEN = 530; // arch span/2 + approaches + margin
+const CORRIDOR_HALF_WIDTH = 60; // covers both carriageway ways + ribbon width
 function inBridgeCorridor([x, z]) {
-  return x > BRIDGE_BOX.minX && x < BRIDGE_BOX.maxX && z > BRIDGE_BOX.minZ && z < BRIDGE_BOX.maxZ;
+  const dx = x - BRIDGE_CENTER.x;
+  const dz = z - BRIDGE_CENTER.z;
+  const along = dx * BRIDGE_AXIS.x + dz * BRIDGE_AXIS.z;
+  const across = -dx * BRIDGE_AXIS.z + dz * BRIDGE_AXIS.x;
+  return Math.abs(along) < CORRIDOR_HALF_LEN && Math.abs(across) < CORRIDOR_HALF_WIDTH;
 }
 
 function buildRibbons(roads, hf, color, opacity = 1) {

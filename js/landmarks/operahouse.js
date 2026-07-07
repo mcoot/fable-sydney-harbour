@@ -57,11 +57,12 @@ function makeMaterials() {
     emissiveIntensity: 0,
   });
 
-  // Dark amber/bronze tinted glass closing the shell mouths.
+  // Amber/bronze tinted glass closing the shell mouths. Kept warm and mid
+  // toned rather than near-black so the mouths don't read as voids by day.
   const glass = new THREE.MeshStandardMaterial({
-    color: 0x2a1b12,
-    roughness: 0.15,
-    metalness: 0.55,
+    color: 0x8a6a45,
+    roughness: 0.3,
+    metalness: 0.25,
     side: THREE.DoubleSide,
     emissive: 0x3a1c08,
     emissiveIntensity: 0,
@@ -257,9 +258,9 @@ function makeSail(mats, { archHeight, length, baseWidth, thickness, mirrored = f
   shell.receiveShadow = true;
   group.add(shell);
 
-  // Glass recessed ~7% of the shell length behind the mouth rim, sized just
-  // inside the inner surface so it never pokes through the shell.
-  const uG = 0.93;
+  // Glass just behind the mouth rim (deep recesses read as black caves from
+  // afar), sized just inside the inner surface so it never pokes through.
+  const uG = 0.97;
   const gW = Math.max(sailWidth(baseWidth, uG) * 0.95 - thickness * 0.5, 1);
   const gH = Math.max(sailHeight(archHeight, uG) * 0.95 - thickness * 0.5, 1);
   const glass = new THREE.Mesh(buildGlassGeometry(gW, gH), mats.glass);
@@ -372,11 +373,13 @@ function buildShellCluster({
     group.add(sail);
   }
 
-  // Louvre shell(s): small, at the north end, mouth facing back south.
+  // Louvre shell(s): small counter-facing shells nested just inside the
+  // tallest shell's mouth, filling its lower half — the real louvre walls
+  // tuck under the big northern opening rather than standing apart in front.
   for (let j = 0; j < louvreCount; j++) {
-    const archHeight = peakHeight * 0.28 * (1 - 0.15 * j);
-    const length = CL * 0.24;
-    const baseWidth = CW * 0.5;
+    const archHeight = peakHeight * 0.48 * (1 - 0.15 * j);
+    const length = CL * 0.2;
+    const baseWidth = CW * 0.62;
     const sail = makeSail(mats, {
       archHeight,
       length,
@@ -385,8 +388,10 @@ function buildShellCluster({
       mirrored: true,
     });
     // Mirrored geometry spans z in [0, +length] with the mouth at +length.
-    const mouthZ = -CL * 0.49;
-    const x = louvreCount > 1 ? (j - (louvreCount - 1) / 2) * CW * 0.32 : 0;
+    // Mouth sits slightly south of the tallest shell's mouth (-0.5 CL) so
+    // the small shell reads as nested inside it, not a separate blob.
+    const mouthZ = -CL * 0.46;
+    const x = louvreCount > 1 ? (j - (louvreCount - 1) / 2) * CW * 0.3 : 0;
     sail.position.set(x, 0, mouthZ - length);
     group.add(sail);
   }

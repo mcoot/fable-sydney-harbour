@@ -4,8 +4,11 @@
     {
       "name": "sydney-harbour",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["scripts/serve.py", "8873"],
-      "port": 8873
+      "runtimeArgs": [
+        "scripts/serve.py"
+      ],
+      "port": 8873,
+      "autoPort": true
     }
   ]
 }

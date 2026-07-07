@@ -15,7 +15,7 @@ const ROUTE_A = [
   [-33.8545, 151.2180], // Harbour off Opera House
   [-33.8535, 151.2425], // Off Bradleys Head
   [-33.8390, 151.2620], // Mid harbour
-  [-33.8005, 151.2825], // Off Manly
+  [-33.79972, 151.28328], // Manly Wharf head
 ];
 
 const ROUTE_B = [

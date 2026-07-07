@@ -95,7 +95,11 @@ export async function build(ctx) {
           const z = minZ + r * dz;
           const y = grid[r * w + c];
           pos[p] = x;
-          pos[p + 1] = y;
+          // Deepen shallow seabed so it never grazes the y=0 water plane
+          // (near-coplanar shallows z-fight badly at distance, especially
+          // around islands). Land heights are untouched, so the coastline
+          // stays put; the drop-off just gets steeper underwater.
+          pos[p + 1] = y <= 0 ? y * 1.5 - 2 : y;
           pos[p + 2] = z;
 
           // --- colour ---

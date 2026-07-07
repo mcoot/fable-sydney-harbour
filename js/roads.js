@@ -8,22 +8,26 @@ const WIDTH = [19, 13, 10, 7.5, 5.5]; // by class: motorway..minor
 const LIFT = 0.55; // metres above terrain (z-fighting)
 const MAX_SEG = 70; // subdivide long segments to follow terrain
 
-// The Harbour Bridge corridor: the custom bridge model supplies the deck and
-// approaches, so motorway/primary ways here would duplicate it (a fat ribbon
-// lerping shore-to-shore). Clip major-road points inside the corridor, which
-// runs at the bridge's real heading (~27.5 deg east of north, matching the
-// OSM Bradfield Highway crossing and the bridge model in landmarks/index.js).
-const BRIDGE_CENTER = { x: 0, z: 5 };
-const BRIDGE_HEADING = (27.5 * Math.PI) / 180;
-const BRIDGE_AXIS = { x: Math.sin(BRIDGE_HEADING), z: -Math.cos(BRIDGE_HEADING) };
-const CORRIDOR_HALF_LEN = 530; // arch span/2 + approaches + margin
-const CORRIDOR_HALF_WIDTH = 60; // covers both carriageway ways + ribbon width
+// Bridge corridors where a custom landmark model supplies the deck and
+// approaches, so motorway/primary ways there would duplicate it (a fat
+// ribbon lerping shore-to-shore). Harbour Bridge: heading ~27.5 deg east of
+// north, matching the OSM Bradfield Highway crossing and the bridge model in
+// landmarks/index.js. Anzac Bridge: axis Pyrmont -> Glebe Island, matching
+// the cable-stayed model in landmarks/innersuburbs.js.
+const HB_HEADING = (27.5 * Math.PI) / 180;
+const CORRIDORS = [
+  { cx: 0, cz: 5, ax: Math.sin(HB_HEADING), az: -Math.cos(HB_HEADING), halfLen: 530, halfWidth: 60 },
+  { cx: -2311, cz: 1889, ax: -0.9744, az: 0.2262, halfLen: 500, halfWidth: 42 },
+];
 function inBridgeCorridor([x, z]) {
-  const dx = x - BRIDGE_CENTER.x;
-  const dz = z - BRIDGE_CENTER.z;
-  const along = dx * BRIDGE_AXIS.x + dz * BRIDGE_AXIS.z;
-  const across = -dx * BRIDGE_AXIS.z + dz * BRIDGE_AXIS.x;
-  return Math.abs(along) < CORRIDOR_HALF_LEN && Math.abs(across) < CORRIDOR_HALF_WIDTH;
+  for (const c of CORRIDORS) {
+    const dx = x - c.cx;
+    const dz = z - c.cz;
+    const along = dx * c.ax + dz * c.az;
+    const across = -dx * c.az + dz * c.ax;
+    if (Math.abs(along) < c.halfLen && Math.abs(across) < c.halfWidth) return true;
+  }
+  return false;
 }
 
 function buildRibbons(roads, hf, color, opacity = 1) {

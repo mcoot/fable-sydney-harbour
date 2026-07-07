@@ -40,6 +40,10 @@ const LANDMARKS = [
   // Lower north shore (absolute module: Chatswood, St Leonards, Crows Nest,
   // Artarmon, the TV masts and the Waverton foreshore).
   ['./northshore.js', 'createNorthShore', -33.8523, 151.2108, 0, 0],
+  // Inner suburbs (absolute module: terraces + high streets for Redfern,
+  // Surry Hills, Newtown and Glebe, the Finger Wharf, Anzac Bridge, Fish
+  // Market, Carriageworks and Sydney Uni).
+  ['./innersuburbs.js', 'createInnerSuburbs', -33.8523, 151.2108, 0, 0],
 ];
 
 export async function build(ctx) {

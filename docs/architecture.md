@@ -67,7 +67,8 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   shader; the coastline is wherever terrain dips below it.
 - `roads.js` — per-class merged ribbon geometry draped on the terrain;
   water crossings interpolate between shore heights (bridges); the
-  Harbour Bridge corridor is excluded (the model supplies the deck).
+  Harbour Bridge and Anzac Bridge corridors are excluded (the landmark
+  models supply those decks).
 - `buildings.js` — one merged extrusion mesh for OSM footprints +
   60k-instance box mesh for procedural suburbs (density falls off with
   distance from the CBD; slope/water/bushland excluded). Night windows
@@ -98,6 +99,14 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   (`NS_EXCLUDE`) while densifying the ring around Chatswood. Waterfront
   pieces probe the heightfield for the model's shoreline (Berrys Bay is
   over-carved at 48 m cells, so real-world anchors can start in water).
+  `landmarks/innersuburbs.js` covers the inner city outside/under the OSM
+  box: instanced Victorian terrace rows (per-unit terrain stepping) and
+  high-street shopfront strips for Redfern, south Surry Hills, Newtown
+  and Glebe, the Anzac Bridge (pylons + cable fans; roads.js cuts major
+  roads in its corridor like the Harbour Bridge's), Glebe Island silos,
+  the Fish Market (shore-probed), Carriageworks sheds, the Sydney Uni
+  quadrangle and St Stephen's. The Woolloomooloo Finger Wharf survives
+  the bake as an OSM extrusion, so the module only moors yachts along it.
 
 ## Debug bridge
 

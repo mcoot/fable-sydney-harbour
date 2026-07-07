@@ -155,9 +155,11 @@ export async function build(ctx) {
   // areas (approx by bush colouring rule: high ground), or where OSM
   // buildings already exist (approx: inside the CBD data box).
   const CBD_BOX = { minX: -2000, maxX: 1900, minZ: -2200, maxZ: 3800 };
-  // Hand-modelled lower-north-shore cores (landmarks/northshore.js): keep the
-  // random scatter out so it doesn't poke through the placed towers/strips.
+  // Hand-modelled precincts (landmarks/northshore.js + innersuburbs.js):
+  // keep the random scatter out so it doesn't poke through the placed
+  // towers/terraces/strips.
   const NS_EXCLUDE = [
+    // lower north shore
     [-33.7972, 151.1803, 480], // Chatswood CBD cluster
     [-33.8221, 151.1924, 380], // St Leonards towers + RNSH
     [-33.8245, 151.2000, 250], // Crows Nest village strip
@@ -166,6 +168,22 @@ export async function build(ctx) {
     [-33.8088, 151.1856, 70],  // Artarmon station
     [-33.8380, 151.1936, 70],  // Waverton station
     [-33.8330, 151.1912, 70],  // Wollstonecraft station
+    // inner suburbs
+    [-33.8935, 151.2015, 420], // Redfern/Darlington terraces
+    [-33.8890, 151.2120, 310], // south Surry Hills terraces
+    [-33.8985, 151.1815, 360], // Newtown/Erskineville terraces
+    [-33.8785, 151.1845, 320], // Glebe terraces
+    [-33.8940, 151.1845, 200], // King St strip (east)
+    [-33.8975, 151.1785, 200], // King St strip (west)
+    [-33.9010, 151.1762, 160], // King St strip (St Peters end)
+    [-33.8886, 151.2120, 150], // Crown St strip
+    [-33.8804, 151.1890, 180], // Glebe Point Rd strip
+    [-33.8875, 151.1873, 230], // Sydney Uni quadrangle
+    [-33.8950, 151.1920, 220], // Carriageworks/Eveleigh
+    [-33.8917, 151.1983, 80],  // Redfern station
+    [-33.8967, 151.1747, 80],  // St Stephen's
+    [-33.8731, 151.1890, 130], // Fish Market
+    [-33.8686, 151.1815, 90],  // Glebe Island silos
   ].map(([lat, lon, r]) => {
     const { x, z } = toLocal(lat, lon);
     return [x, z, r * r];

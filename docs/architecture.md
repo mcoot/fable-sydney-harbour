@@ -87,6 +87,17 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   heightfield for the Norfolk pine rows, the Quarantine Station and the
   North Head lookout. Anchors are matched to the baked heightmap's
   coastline, which is coarser than reality (e.g. South Head's tip).
+  `landmarks/northshore.js` is an absolute module for the lower north
+  shore (outside the OSM buildings box): the Chatswood tower cluster +
+  The Concourse, St Leonards towers + Royal North Shore Hospital, the
+  Crows Nest shopfront strip, Artarmon's industrial estate, the two TV
+  masts (blinking beacons), and the Waverton foreshore (Coal Loader,
+  HMAS Waterhen, gum-planted Balls Head/Berry Island). Its towers/infill
+  reuse `buildings.js`'s exported window-emissive shader, and
+  `buildings.js` keeps the procedural scatter out of those precincts
+  (`NS_EXCLUDE`) while densifying the ring around Chatswood. Waterfront
+  pieces probe the heightfield for the model's shoreline (Berrys Bay is
+  over-carved at 48 m cells, so real-world anchors can start in water).
 
 ## Debug bridge
 

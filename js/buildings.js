@@ -3,6 +3,7 @@
 // remaining suburbs at plausible density.
 import * as THREE from 'three';
 import { loadHeightfield } from './heightfield.js';
+import { toLocal } from './geo.js';
 
 function rand(seed) {
   // Mulberry32
@@ -19,7 +20,8 @@ const FACADES = [0xb9b2a4, 0xa8a49c, 0xc4bfb0, 0x9aa0a8, 0x8f959e, 0xcfc9b8, 0x7
 
 // Night windows: modulate the emissive term per 3.5 m storey / 4 m bay so a
 // random ~40% of "windows" light up instead of whole facades glowing.
-function addWindowEmissive(mat) {
+// Exported for landmark modules that build their own towers (northshore.js).
+export function addWindowEmissive(mat) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
@@ -153,6 +155,21 @@ export async function build(ctx) {
   // areas (approx by bush colouring rule: high ground), or where OSM
   // buildings already exist (approx: inside the CBD data box).
   const CBD_BOX = { minX: -2000, maxX: 1900, minZ: -2200, maxZ: 3800 };
+  // Hand-modelled lower-north-shore cores (landmarks/northshore.js): keep the
+  // random scatter out so it doesn't poke through the placed towers/strips.
+  const NS_EXCLUDE = [
+    [-33.7972, 151.1803, 480], // Chatswood CBD cluster
+    [-33.8221, 151.1924, 380], // St Leonards towers + RNSH
+    [-33.8245, 151.2000, 250], // Crows Nest village strip
+    [-33.8259, 151.1972, 100], // Crows Nest metro box
+    [-33.8095, 151.1793, 430], // Artarmon industrial estate
+    [-33.8088, 151.1856, 70],  // Artarmon station
+    [-33.8380, 151.1936, 70],  // Waverton station
+    [-33.8330, 151.1912, 70],  // Wollstonecraft station
+  ].map(([lat, lon, r]) => {
+    const { x, z } = toLocal(lat, lon);
+    return [x, z, r * r];
+  });
   const rng2 = rand(1234);
   const houseGeo = new THREE.BoxGeometry(1, 1, 1);
   const houseMat = new THREE.MeshStandardMaterial({
@@ -180,11 +197,13 @@ export async function build(ctx) {
     const y = hf.heightAt(x, z);
     if (y <= 1 || y > 170) continue; // water or high bushland
     if (x > CBD_BOX.minX && x < CBD_BOX.maxX && z > CBD_BOX.minZ && z < CBD_BOX.maxZ) continue;
+    if (NS_EXCLUDE.some(([ex, ez, r2]) => (x - ex) * (x - ex) + (z - ez) * (z - ez) < r2)) continue;
 
     // density: falls off with distance from the two CBDs (Sydney and
     // Parramatta); bushland (national parks, steep ground) thins hard
     const dCBD = Math.hypot(x - 300, z - 1500) / 1000; // km-ish
     const dPar = Math.hypot(x + 19200, z - 4200) / 1000;
+    const dChat = Math.hypot(x + 2820, z + 6123) / 1000; // Chatswood
     let density = Math.max(1 / (1 + dCBD * 0.16), 0.8 / (1 + dPar * 0.3));
     const hE = hf.heightAt(x + 40, z);
     const hW = hf.heightAt(x - 40, z);
@@ -200,11 +219,14 @@ export async function build(ctx) {
     if (y > 120) density *= 0.25; // upper ridges: mostly bush
     if (rng2() > density) continue;
 
-    // Parramatta core gets a high-rise cluster (Sydney's second CBD).
+    // Parramatta core gets a high-rise cluster (Sydney's second CBD);
+    // Chatswood's ring gets mid-rise flats around the hand-modelled towers.
     const parCore = dPar < 0.8;
-    const isFlat = rng2() < (parCore ? 0.5 : 0.94);
+    const chatRing = dChat < 1.1;
+    const isFlat = rng2() < (parCore ? 0.5 : chatRing ? 0.75 : 0.94);
     const hgt = isFlat ? 3.5 + rng2() * 4
       : parCore ? 30 + rng2() * 90
+      : chatRing ? 15 + rng2() * 25
       : 12 + rng2() * 18; // houses vs flats
     const wx = 9 + rng2() * 9;
     const wz = 9 + rng2() * 9;

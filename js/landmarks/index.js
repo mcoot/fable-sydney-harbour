@@ -37,6 +37,9 @@ const LANDMARKS = [
   ['./manly.js', 'createManlyWharf', -33.79981, 151.28416, 1.7, 240],
   ['./manly.js', 'createStPatricks', -33.80250, 151.29350, 34, 300],
   ['./manly.js', 'createManlyExtras', -33.8523, 151.2108, 0, 0],
+  // Lower north shore (absolute module: Chatswood, St Leonards, Crows Nest,
+  // Artarmon, the TV masts and the Waverton foreshore).
+  ['./northshore.js', 'createNorthShore', -33.8523, 151.2108, 0, 0],
 ];
 
 export async function build(ctx) {

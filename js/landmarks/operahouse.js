@@ -57,12 +57,13 @@ function makeMaterials() {
     emissiveIntensity: 0,
   });
 
-  // Amber/bronze tinted glass closing the shell mouths. Kept warm and mid
-  // toned rather than near-black so the mouths don't read as voids by day.
+  // Bronze tinted glass closing the shell mouths: dark but reflective, so
+  // by day it picks up sky instead of reading as a flat brown wall (or, at
+  // the other extreme, a void).
   const glass = new THREE.MeshStandardMaterial({
-    color: 0x8a6a45,
-    roughness: 0.3,
-    metalness: 0.25,
+    color: 0x5a442e,
+    roughness: 0.18,
+    metalness: 0.55,
     side: THREE.DoubleSide,
     emissive: 0x3a1c08,
     emissiveIntensity: 0,
@@ -81,34 +82,48 @@ function makeMaterials() {
 // Shell construction
 // ---------------------------------------------------------------------------
 //
-// Each sail is a volumetric, wind-filled canopy: an elliptical-arch
-// cross-section (near-hemispherical — wide and low — at the southern tail,
-// growing tall toward the north) swept along a rising ridge. The ridge
-// climbs with a 1-cos ease: a long low tail sweeping up steeply to the peak
-// right at the northern mouth, which is the iconic silhouette. The mouth is
-// the full open elliptical arch at the north end.
+// Each sail is a pointed vault swept along a rising ridge — Utzon's shells
+// are all cut from one sphere, and what reads from any distance is (a) the
+// creased ridge line peaking right at the mouth and (b) the forward lean of
+// that peak over the glass below it.
 //
 // Parametrisation: u in [~0,1] runs south tail -> north mouth. At station u:
-//   half-width  w(u) = baseWidth/2 * u^0.45   (fattens quickly off the tail)
-//   arch height h(u) = archHeight * (1 - cos(u*pi/2))
-//   cross-section: a = v*pi/2 for v in [-1,1]; point (w*sin a, h*cos a).
-// The wall has real thickness: an inner surface offset inward along the
-// cross-section ellipse normal, and the mouth is closed by a rim strip
-// joining outer to inner — rendered in its own bright-white material so the
-// cut edge reads as a crisp rib, not a dark seam.
+//   half-width  w(u) = baseWidth/2 * u^0.7
+//   ridge height h(u) = archHeight * u^1.5      (peak AT the mouth)
+//   z(u, y)     = -length*u - lean*(y/H)^1.6    (top overhangs the base)
+// The cross-section is a gothic arch: two circular arcs meeting at the
+// apex with a crease, so the ridge reads as a chevron, not a dome. The two
+// halves are separate vertex patches (no shared apex vertices), which keeps
+// the crease sharp through computeVertexNormals().
+//
+// The wall has real thickness: an inner surface offset inward along the arc
+// normal, and the mouth is closed by a rim strip joining outer to inner —
+// rendered in its own bright-white material so the cut edge reads as a
+// crisp tiled rib, not a dark seam.
 //
 // Geometry groups: 0 = outer surface, 1 = inner surface, 2 = mouth rim.
-// Vertices are never shared across groups, so computeVertexNormals() keeps
-// each patch smooth without bleeding across the sharp rim edge.
 
-const U_MIN = 0.01; // avoid a fully degenerate point row at the tail tip
+const U_MIN = 0.04; // avoid a fully degenerate point row at the tail tip
 
 function sailWidth(baseWidth, u) {
-  return 0.5 * baseWidth * Math.pow(u, 0.45);
+  return Math.max(0.5 * baseWidth * Math.pow(u, 0.7), 0.4);
 }
 
 function sailHeight(archHeight, u) {
-  return archHeight * (1 - Math.cos((u * Math.PI) / 2));
+  return Math.max(archHeight * Math.pow(u, 1.5), 0.2);
+}
+
+// Point on the gothic-arch cross-section. side = ±1 (east/west half),
+// v in [0,1] runs base -> apex. Returns the point and the outward arc
+// normal in the cross-section plane.
+function gothicPoint(w, h, side, v) {
+  const k = (h * h - w * w) / (2 * w); // arc centre offset (gothic for h>w)
+  const R = w + k;
+  const th1 = Math.atan2(h, -k);
+  const th = Math.PI + (th1 - Math.PI) * v;
+  const x = -(k + R * Math.cos(th));
+  const y = R * Math.sin(th);
+  return { x: side * x, y, nx: side * -Math.cos(th), ny: Math.sin(th) };
 }
 
 function buildSailGeometry({
@@ -116,96 +131,73 @@ function buildSailGeometry({
   length,
   baseWidth,
   thickness,
-  segU = 18,
-  segV = 16,
+  lean = archHeight * 0.18,
+  segU = 16,
+  segV = 10,
 }) {
-  const outerGrid = [];
-  const innerGrid = [];
-
-  for (let iu = 0; iu <= segU; iu++) {
-    const u = U_MIN + (1 - U_MIN) * (iu / segU);
-    const w = sailWidth(baseWidth, u);
-    const h = sailHeight(archHeight, u);
-    const z = -length * u;
-    const rowO = [];
-    const rowI = [];
-    for (let iv = 0; iv <= segV; iv++) {
-      const a = (iv / segV) * Math.PI - Math.PI / 2; // -pi/2 (west) .. +pi/2
-      const x = w * Math.sin(a);
-      const y = h * Math.cos(a);
-      rowO.push(new THREE.Vector3(x, y, z));
-      // Inward offset along the 2D ellipse normal in the cross-section plane.
-      const nx = Math.sin(a) / Math.max(w, 1e-3);
-      const ny = Math.cos(a) / Math.max(h, 1e-3);
-      const nl = Math.hypot(nx, ny) || 1;
-      rowI.push(
-        new THREE.Vector3(
-          x - (thickness * nx) / nl,
-          Math.max(y - (thickness * ny) / nl, 0),
-          z
-        )
-      );
-    }
-    outerGrid.push(rowO);
-    innerGrid.push(rowI);
-  }
-
   const positions = [];
-  function pushGrid(grid) {
-    const idx = [];
-    for (const row of grid) {
-      const rowIdx = [];
-      for (const p of row) {
-        positions.push(p.x, p.y, p.z);
-        rowIdx.push(positions.length / 3 - 1);
-      }
-      idx.push(rowIdx);
-    }
-    return idx;
-  }
-
-  const oi = pushGrid(outerGrid);
-  const ii = pushGrid(innerGrid);
-  // Duplicate the mouth rows so the rim strip gets its own vertices (and
-  // therefore its own normals, keeping the rim edge sharp).
-  const rimO = [];
-  const rimI = [];
-  for (let iv = 0; iv <= segV; iv++) {
-    const po = outerGrid[segU][iv];
-    positions.push(po.x, po.y, po.z);
-    rimO.push(positions.length / 3 - 1);
-    const pi = innerGrid[segU][iv];
-    positions.push(pi.x, pi.y, pi.z);
-    rimI.push(positions.length / 3 - 1);
-  }
-
-  // Winding: with T_u pointing north/up along the sweep and T_a pointing
-  // east along the cross-section, the outward normal is T_a x T_u, so the
-  // outer surface quads are wound (a, d, b), (b, d, c).
   const idxOuter = [];
   const idxInner = [];
   const idxRim = [];
-  for (let iu = 0; iu < segU; iu++) {
-    for (let iv = 0; iv < segV; iv++) {
-      const a = oi[iu][iv];
-      const b = oi[iu + 1][iv];
-      const c = oi[iu + 1][iv + 1];
-      const d = oi[iu][iv + 1];
-      idxOuter.push(a, d, b, b, d, c);
-      const a2 = ii[iu][iv];
-      const b2 = ii[iu + 1][iv];
-      const c2 = ii[iu + 1][iv + 1];
-      const d2 = ii[iu][iv + 1];
-      idxInner.push(a2, b2, d2, d2, b2, c2);
+
+  const push = (x, y, z) => {
+    positions.push(x, y, z);
+    return positions.length / 3 - 1;
+  };
+  const quad = (idx, a, b, c, d) => idx.push(a, d, b, b, d, c); // a→b along u
+
+  // Build each half (west, east) as its own patch so the ridge crease and
+  // the rim edge both keep sharp normals.
+  for (const side of [-1, 1]) {
+    const outer = [];
+    const inner = [];
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = U_MIN + (1 - U_MIN) * (iu / segU);
+      const w = sailWidth(baseWidth, u);
+      const h = sailHeight(archHeight, u);
+      const rowO = [];
+      const rowI = [];
+      for (let iv = 0; iv <= segV; iv++) {
+        const v = iv / segV;
+        const p = gothicPoint(w, h, side, v);
+        const z = -length * u - lean * Math.pow(Math.max(p.y, 0) / archHeight, 1.6);
+        rowO.push(new THREE.Vector3(p.x, p.y, z));
+        // Inner surface: offset inward along the arc normal; at the apex the
+        // two halves' normals lean apart, so force a straight-down offset
+        // there to keep the halves meeting at one inner ridge.
+        const ix = iv === segV ? 0 : p.x - thickness * p.nx;
+        const iy = iv === segV ? p.y - thickness : Math.max(p.y - thickness * p.ny, 0);
+        rowI.push(new THREE.Vector3(ix, iy, z));
+      }
+      outer.push(rowO);
+      inner.push(rowI);
     }
-  }
-  // Mouth rim strip: faces north (-z).
-  for (let iv = 0; iv < segV; iv++) {
-    const oA = rimO[iv];
-    const oB = rimO[iv + 1];
-    const iA = rimI[iv];
-    const iB = rimI[iv + 1];
-    idxRim.push(oA, oB, iB, oA, iB, iA);
+
+    const oi = outer.map((row) => row.map((p) => push(p.x, p.y, p.z)));
+    const ii = inner.map((row) => row.map((p) => push(p.x, p.y, p.z)));
+    // Duplicate mouth rows for the rim strip (own vertices → sharp edge).
+    const rimO = outer[segU].map((p) => push(p.x, p.y, p.z));
+    const rimI = inner[segU].map((p) => push(p.x, p.y, p.z));
+
+    for (let iu = 0; iu < segU; iu++) {
+      for (let iv = 0; iv < segV; iv++) {
+        // Winding flips with side so the outer face always points outward.
+        if (side > 0) {
+          quad(idxOuter, oi[iu][iv], oi[iu + 1][iv], oi[iu + 1][iv + 1], oi[iu][iv + 1]);
+          quad(idxInner, ii[iu][iv + 1], ii[iu + 1][iv + 1], ii[iu + 1][iv], ii[iu][iv]);
+        } else {
+          quad(idxOuter, oi[iu][iv + 1], oi[iu + 1][iv + 1], oi[iu + 1][iv], oi[iu][iv]);
+          quad(idxInner, ii[iu][iv], ii[iu + 1][iv], ii[iu + 1][iv + 1], ii[iu][iv + 1]);
+        }
+      }
+    }
+    for (let iv = 0; iv < segV; iv++) {
+      if (side > 0) {
+        quad(idxRim, rimO[iv], rimI[iv], rimI[iv + 1], rimO[iv + 1]);
+      } else {
+        quad(idxRim, rimI[iv], rimO[iv], rimO[iv + 1], rimI[iv + 1]);
+      }
+    }
   }
 
   const geom = new THREE.BufferGeometry();
@@ -236,33 +228,40 @@ function mirrorSailZ(geom) {
   return geom;
 }
 
-// Amber glass wall closing a mouth: an elliptical arch matching the shell
-// cross-section, recessed under the rim.
-function buildGlassGeometry(halfWidth, height) {
+// Glass wall closing a mouth: a gothic arch matching the shell
+// cross-section, tucked just behind the rim.
+function buildGlassGeometry(halfWidth, height, segs = 12) {
   const shape = new THREE.Shape();
   shape.moveTo(-halfWidth, 0);
-  shape.absellipse(0, 0, halfWidth, height, Math.PI, 0, true);
+  for (const side of [-1, 1]) {
+    // west base -> apex, then apex -> east base
+    for (let i = 1; i <= segs; i++) {
+      const v = side < 0 ? i / segs : 1 - i / segs;
+      const p = gothicPoint(halfWidth, height, side, v);
+      shape.lineTo(p.x, p.y);
+    }
+  }
   shape.closePath();
-  return new THREE.ShapeGeometry(shape, 10);
+  return new THREE.ShapeGeometry(shape, 4);
 }
 
 // One complete sail: volumetric shell (outer/inner/rim materials) plus its
-// recessed glass mouth. `mirrored` flips it to open south (louvre shells).
-function makeSail(mats, { archHeight, length, baseWidth, thickness, mirrored = false }) {
+// glass mouth wall. `mirrored` flips it to open south (foyer shells).
+function makeSail(mats, { archHeight, length, baseWidth, thickness, lean, mirrored = false }) {
   const group = new THREE.Group();
 
-  let geom = buildSailGeometry({ archHeight, length, baseWidth, thickness });
+  let geom = buildSailGeometry({ archHeight, length, baseWidth, thickness, lean });
   if (mirrored) geom = mirrorSailZ(geom);
   const shell = new THREE.Mesh(geom, [mats.shellOuter, mats.shellInner, mats.rim]);
   shell.castShadow = true;
   shell.receiveShadow = true;
   group.add(shell);
 
-  // Glass just behind the mouth rim (deep recesses read as black caves from
-  // afar), sized just inside the inner surface so it never pokes through.
-  const uG = 0.97;
-  const gW = Math.max(sailWidth(baseWidth, uG) * 0.95 - thickness * 0.5, 1);
-  const gH = Math.max(sailHeight(archHeight, uG) * 0.95 - thickness * 0.5, 1);
+  // Glass close behind the mouth base (deep recesses read as black caves
+  // from afar); the leaning ridge overhangs it, which is the real look.
+  const uG = 0.96;
+  const gW = Math.max(sailWidth(baseWidth, uG) * 0.94 - thickness * 0.5, 1);
+  const gH = Math.max(sailHeight(archHeight, uG) * 0.94 - thickness * 0.5, 1);
   const glass = new THREE.Mesh(buildGlassGeometry(gW, gH), mats.glass);
   const gZ = length * uG * (mirrored ? 1 : -1);
   if (!mirrored) glass.rotation.y = Math.PI; // face north
@@ -339,8 +338,9 @@ function buildPodium(mats) {
 }
 
 // ---------------------------------------------------------------------------
-// A shell cluster: nested ascending sails opening north, plus small louvre
-// shells at the north end facing back south.
+// A shell cluster: nested ascending chevron sails opening north, plus a
+// small counter-facing foyer shell over the southern end (the pair of
+// shells above the monumental steps on the real building).
 // ---------------------------------------------------------------------------
 
 function buildShellCluster({
@@ -349,7 +349,7 @@ function buildShellCluster({
   clusterLength, // south-north footprint
   clusterWidth,
   shellCount = 3,
-  louvreCount = 1,
+  foyerShell = true,
 }) {
   const group = new THREE.Group();
   const CL = clusterLength;
@@ -357,8 +357,8 @@ function buildShellCluster({
 
   for (let i = 0; i < shellCount; i++) {
     const t = shellCount > 1 ? i / (shellCount - 1) : 1;
-    const archHeight = peakHeight * (0.5 + 0.5 * t);
-    const length = CL * (0.45 + 0.35 * t);
+    const archHeight = peakHeight * (0.48 + 0.52 * t);
+    const length = CL * (0.42 + 0.38 * t);
     const baseWidth = CW * (0.7 + 0.3 * t);
     const thickness = Math.min(0.9 + 0.6 * t, archHeight * 0.06);
 
@@ -373,26 +373,21 @@ function buildShellCluster({
     group.add(sail);
   }
 
-  // Louvre shell(s): small counter-facing shells nested just inside the
-  // tallest shell's mouth, filling its lower half — the real louvre walls
-  // tuck under the big northern opening rather than standing apart in front.
-  for (let j = 0; j < louvreCount; j++) {
-    const archHeight = peakHeight * 0.48 * (1 - 0.15 * j);
-    const length = CL * 0.2;
-    const baseWidth = CW * 0.62;
+  // Foyer shell: a low sail at the southern end of the cluster opening
+  // south over the steps, ridge leaning back over its own glass.
+  if (foyerShell) {
+    const length = CL * 0.24;
     const sail = makeSail(mats, {
-      archHeight,
+      archHeight: peakHeight * 0.34,
       length,
-      baseWidth,
-      thickness: 0.6,
+      baseWidth: CW * 0.74,
+      thickness: 0.8,
       mirrored: true,
     });
-    // Mirrored geometry spans z in [0, +length] with the mouth at +length.
-    // Mouth sits slightly south of the tallest shell's mouth (-0.5 CL) so
-    // the small shell reads as nested inside it, not a separate blob.
-    const mouthZ = -CL * 0.46;
-    const x = louvreCount > 1 ? (j - (louvreCount - 1) / 2) * CW * 0.3 : 0;
-    sail.position.set(x, 0, mouthZ - length);
+    // Mirrored geometry spans z in [0, +length] with the mouth at +length;
+    // its tail tucks under the smallest north-facing shell.
+    const mouthZ = CL * 0.42;
+    sail.position.set(0, 0, mouthZ - length);
     group.add(sail);
   }
 
@@ -422,7 +417,6 @@ export function createOperaHouse() {
     clusterLength: podiumLenZ * 0.62,
     clusterWidth: 52,
     shellCount: 3,
-    louvreCount: 2,
   });
   concertHall.position.set(-30, podiumTopY, -8);
   group.add(concertHall);
@@ -434,7 +428,6 @@ export function createOperaHouse() {
     clusterLength: podiumLenZ * 0.56,
     clusterWidth: 46,
     shellCount: 3,
-    louvreCount: 1,
   });
   operaTheatre.position.set(32, podiumTopY, -4);
   group.add(operaTheatre);
@@ -446,7 +439,7 @@ export function createOperaHouse() {
     clusterLength: 34,
     clusterWidth: 26,
     shellCount: 2,
-    louvreCount: 0,
+    foyerShell: false,
   });
   bennelong.position.set(-46, podiumTopY, 58);
   group.add(bennelong);

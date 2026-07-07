@@ -59,7 +59,15 @@ taking the scene down. Each module exports `build(ctx)` and may attach
 `userData.update(dt, dayCycle, scene)` for per-frame work.
 
 - `heightfield.js` — singleton fetch of the heightmap; bilinear
-  `heightAt(x,z)` shared by terrain/roads/buildings.
+  `heightAt(x,z)` shared by terrain/roads/buildings. On load it applies
+  `terrainedits.js`: hand-authored flatten pads (rotated rects + smooth
+  blend aprons) fixing DEM artefacts at landmark sites — Bennelong Point
+  (the Opera House was baked in as a 23 m hill), the St Patrick's terrace,
+  the Corso, and Shelly Beach (whose sand is water cells in the bake;
+  `fill: true` edits may raise water to land inside their core).
+  `scripts/validate-terrain.mjs` applies the same edits and cross-checks
+  every placed landmark's ground-y against the (edited) grid — run it after
+  touching anchors or edits; slope-hugging models are allow-listed there.
 - `terrain.js` — 60 chunked meshes (frustum culling), vertex-coloured:
   bush on high/steep ground, warm suburb tones on the flats, sand at
   the waterline, parks painted green via point-in-polygon.
@@ -71,8 +79,11 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   models supply those decks).
 - `buildings.js` — one merged extrusion mesh for OSM footprints +
   60k-instance box mesh for procedural suburbs (density falls off with
-  distance from the CBD; slope/water/bushland excluded). Night windows
-  via an `onBeforeCompile` shader patch (per-storey/bay emissive hash).
+  distance from the CBD; slope/water/bushland excluded); towers over 55 m
+  get instanced rooftop plant rooms. Facade windows via an
+  `onBeforeCompile` shader patch (`addWindowEmissive`): a world-space
+  4 m-bay/3.5 m-storey pane grid on wall-ish faces darkens facades toward
+  glass by day and carries the hashed ~40% emissive window mix at night.
 - `lighting.js` — `DayCycle`: keyframed sky/sun/ambient colour stops,
   gradient sky dome, sun/moon/hemisphere lights, fog; `nightFactor`
   drives all night lighting.
@@ -85,9 +96,18 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   Head mast, Taronga, Garden Island ships, Rose Bay seaplanes, Shark
   Island); `landmarks/manly.js` holds Manly wharf, St Patrick's, and an
   "absolute" module (like `ferries.js`) that terrain-follows via the
-  heightfield for the Norfolk pine rows, the Quarantine Station and the
-  North Head lookout. Anchors are matched to the baked heightmap's
-  coastline, which is coarser than reality (e.g. South Head's tip).
+  heightfield for the Corso shopfront mall, the two surf clubs (with
+  patrol flags), the Norfolk pine rows, Fairy Bower (walkway + rock
+  pool probed to the model's waterline), Shelly Beach (kiosk, palms,
+  kayaks on its terrain-edit sand pad), the Quarantine Station, the
+  North Head lookout — and `shellyShark`, an animated easter egg doing
+  laps of the Fairy Bower cove with a breach every ~26 s (its lap radius
+  self-shrinks until the loop is fully in water). Anchors are matched to
+  the baked heightmap's coastline, which is coarser than reality (e.g.
+  South Head's tip). The Opera House shells are gothic-arch (two-arc,
+  creased-ridge) vaults swept along a ridge that peaks at the mouth and
+  leans forward over near-rim bronze glass; each hall is 3 nested
+  north-facing sails + a small south-facing foyer shell.
   `landmarks/northshore.js` is an absolute module for the lower north
   shore (outside the OSM buildings box): the Chatswood tower cluster +
   The Concourse, St Leonards towers + Royal North Shore Hospital, the
@@ -107,6 +127,10 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   the Fish Market (shore-probed), Carriageworks sheds, the Sydney Uni
   quadrangle and St Stephen's. The Woolloomooloo Finger Wharf survives
   the bake as an OSM extrusion, so the module only moors yachts along it.
+  The Anzac Bridge abutments are the midline of the two OSM carriageway
+  water-crossing segments in `arterials.json` (heading WNW — Glebe Island
+  is north of the Pyrmont end); keep them and the roads.js corridor in
+  sync with that data, not with eyeballed lat/lons.
 
 ## Debug bridge
 

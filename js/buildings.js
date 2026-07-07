@@ -18,13 +18,25 @@ function rand(seed) {
 
 const FACADES = [0xb9b2a4, 0xa8a49c, 0xc4bfb0, 0x9aa0a8, 0x8f959e, 0xcfc9b8, 0x7d838c];
 
-// Night windows: modulate the emissive term per 3.5 m storey / 4 m bay so a
-// random ~40% of "windows" light up instead of whole facades glowing.
+// Facade windows: a 4 m bay x 3.5 m storey pane grid derived from world
+// position, on wall-ish faces only (world normal near-horizontal).
+// - By day the panes darken the facade toward a cool glass tone, so
+//   buildings read as fenestrated instead of flat boxes.
+// - At night a random ~40% of panes carry the emissive glow (the pane
+//   shape also crisps the lit windows, instead of whole cells glowing).
 // Exported for landmark modules that build their own towers (northshore.js).
 export function addWindowEmissive(mat) {
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+      .replace('#include <beginnormal_vertex>', [
+        '#include <beginnormal_vertex>',
+        'vec3 wn = objectNormal;',
+        '#ifdef USE_INSTANCING',
+        'wn = mat3(instanceMatrix) * wn;',
+        '#endif',
+        'vWNrm = normalize(mat3(modelMatrix) * wn);',
+      ].join('\n'))
       .replace('#include <project_vertex>', [
         'vec4 wp4 = vec4(transformed, 1.0);',
         '#ifdef USE_INSTANCING',
@@ -37,16 +49,34 @@ export function addWindowEmissive(mat) {
       .replace('#include <common>', [
         '#include <common>',
         'varying vec3 vWPos;',
+        'varying vec3 vWNrm;',
         'float hash13w(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }',
+        // pane: 1 inside the window rectangle of the current grid cell;
+        // wall: 1 on near-vertical faces. Horizontal coord follows the
+        // facade direction so panes never stretch along a wall's normal.
+        'vec3 windowCell(vec3 wpos, vec3 wnrm){',
+        '  float hc = abs(wnrm.x) > abs(wnrm.z) ? wpos.z : wpos.x;',
+        '  float fx = fract(hc / 4.0);',
+        '  float fy = fract(wpos.y / 3.5);',
+        '  float pane = step(0.2, fx) * step(fx, 0.8) * step(0.3, fy) * step(fy, 0.82);',
+        '  float wall = step(abs(wnrm.y), 0.6);',
+        '  return vec3(pane * wall, floor(hc / 4.0), floor(wpos.y / 3.5));',
+        '}',
+      ].join('\n'))
+      .replace('#include <color_fragment>', [
+        '#include <color_fragment>',
+        '{',
+        '  vec3 wc = windowCell(vWPos, vWNrm);',
+        '  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.57, 0.64), wc.x);',
+        '}',
       ].join('\n'))
       .replace('#include <emissivemap_fragment>', [
         '#include <emissivemap_fragment>',
         '{',
-        '  float storey = floor(vWPos.y / 3.5);',
-        '  float bayA = floor(vWPos.x / 4.0);',
-        '  float bayB = floor(vWPos.z / 4.0);',
-        '  float on = step(0.6, hash13w(vec3(bayA, storey, bayB)));',
-        '  totalEmissiveRadiance *= on * 3.2;',
+        '  vec3 wc = windowCell(vWPos, vWNrm);',
+        '  float bayB = floor((abs(vWNrm.x) > abs(vWNrm.z) ? vWPos.x : vWPos.z) / 4.0);',
+        '  float on = step(0.6, hash13w(vec3(wc.y, wc.z, bayB)));',
+        '  totalEmissiveRadiance *= on * 3.2 * wc.x;',
         '}',
       ].join('\n'));
   };
@@ -64,6 +94,7 @@ export async function build(ctx) {
   const indices = [];
   const c = new THREE.Color();
   const rng = rand(42);
+  const rooftops = []; // [x, yTop, z, size] for tall buildings' plant rooms
 
   for (const b of data.buildings) {
     const poly = b.p;
@@ -97,6 +128,12 @@ export async function build(ctx) {
 
     const yBase = gMin - 1; // sink slightly into terrain
     const yTop = gMax + b.h;
+    // Tall towers get a rooftop plant room so their skyline tops aren't
+    // dead-flat (sized to the footprint).
+    if (b.h > 55) {
+      const side = Math.sqrt(Math.abs(area) / 2);
+      rooftops.push([cx, yTop, cz, THREE.MathUtils.clamp(side * 0.3, 5, 13)]);
+    }
     c.setHex(FACADES[Math.floor(rng() * FACADES.length)]);
     if (b.h > 90) c.setHex(0x9fb4c4); // towers read as glass
     else if (b.h > 40) c.setHex(0xa9b2b8);
@@ -149,6 +186,23 @@ export async function build(ctx) {
   cityMesh.receiveShadow = true;
   group.add(cityMesh);
 
+  // Rooftop plant rooms collected above.
+  if (rooftops.length) {
+    const plant = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x777c82, roughness: 0.9 }),
+      rooftops.length
+    );
+    const pm = new THREE.Matrix4();
+    rooftops.forEach(([x, yTop, z, size], i) => {
+      pm.makeScale(size, 3.4, size * 0.8);
+      pm.setPosition(x, yTop + 1.7, z);
+      plant.setMatrixAt(i, pm);
+    });
+    plant.castShadow = true;
+    group.add(plant);
+  }
+
   // ---- procedural suburbs --------------------------------------------
   // Scatter small houses on land across the modelled extent, densest near
   // the harbour/CBD, thinning to the west; none on steep slopes, in parks
@@ -183,7 +237,7 @@ export async function build(ctx) {
     [-33.8917, 151.1983, 80],  // Redfern station
     [-33.8967, 151.1747, 80],  // St Stephen's
     [-33.8731, 151.1890, 130], // Fish Market
-    [-33.8686, 151.1815, 90],  // Glebe Island silos
+    [-33.8700, 151.1806, 90],  // Glebe Island silos
   ].map(([lat, lon, r]) => {
     const { x, z } = toLocal(lat, lon);
     return [x, z, r * r];

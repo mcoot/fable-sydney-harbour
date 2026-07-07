@@ -1,5 +1,6 @@
 // Shared access to the baked heightmap grid (data/heightmap.bin).
 // Singleton promise so terrain, buildings and roads all reuse one fetch.
+import { applyTerrainEdits } from './terrainedits.js';
 
 let promise = null;
 
@@ -14,6 +15,7 @@ export function loadHeightfield() {
       const { w, h, minX, minZ, maxX, maxZ } = meta;
       const dx = (maxX - minX) / (w - 1);
       const dz = (maxZ - minZ) / (h - 1);
+      applyTerrainEdits(grid, { w, h, minX, minZ, dx, dz });
 
       function heightAt(x, z) {
         const fx = (x - minX) / dx;

@@ -402,9 +402,13 @@ export function createInnerSuburbs() {
     // --- Anzac Bridge + Glebe Island silos -----------------------------------
     // roads.js cuts the Western Distributor in this corridor; the model
     // supplies the deck. A-frame pylons with a single-plane cable fan.
+    // Abutments are the midline of the two OSM carriageways' water-crossing
+    // segments in arterials.json — the deck must land exactly where the road
+    // ribbons stop (heading is WNW: Glebe Island is NORTH of the Pyrmont
+    // end, which an earlier version had backwards).
     {
-      const E = toLocal(-33.8687, 151.1889); // Pyrmont abutment
-      const W = toLocal(-33.8699, 151.1827); // Glebe Island abutment
+      const E = toLocal(-33.86998, 151.18872); // Pyrmont abutment
+      const W = toLocal(-33.86806, 151.18155); // Glebe Island abutment
       const len = Math.hypot(W.x - E.x, W.z - E.z);
       const dirX = (W.x - E.x) / len, dirZ = (W.z - E.z) / len;
       const ry = rotTo(dirX, dirZ);
@@ -419,12 +423,13 @@ export function createInnerSuburbs() {
           strut(g, M.pylon, px - dirZ * side * 13, 0, pz + dirX * side * 13, px, apexY, pz, 2.1);
         }
         strut(g, M.pylon, px - dirZ * 14, deckY - 2.6, pz + dirX * 14, px + dirZ * 14, deckY - 2.6, pz - dirX * 14, 1.5);
-        // cable fan down the deck in both directions
+        // cable fan down the deck in both directions (radius fat enough to
+        // survive distance rendering; hairlines sparkle into dots)
         for (let i = 1; i <= 7; i++) {
           const d = 26 + i * 17;
           const ay = apexY - 3 - i * 3.6;
           for (const s2 of [-1, 1]) {
-            strut(g, M.cable, px, ay, pz, px + dirX * s2 * d, deckY + 1, pz + dirZ * s2 * d, 0.09);
+            strut(g, M.cable, px, ay, pz, px + dirX * s2 * d, deckY + 1, pz + dirZ * s2 * d, 0.16);
           }
         }
         const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), redMat);
@@ -444,8 +449,8 @@ export function createInnerSuburbs() {
         ramp.castShadow = true;
         g.add(ramp);
       }
-      // Glebe Island silos beside the west approach
-      const S = toLocal(-33.8686, 151.1815);
+      // Glebe Island silos south of the west approach
+      const S = toLocal(-33.8700, 151.1806);
       const sy = Math.max(hf.heightAt(S.x, S.z), 1);
       for (let i = 0; i < 10; i++) {
         const row = Math.floor(i / 5);

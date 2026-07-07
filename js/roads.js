@@ -17,7 +17,7 @@ const MAX_SEG = 70; // subdivide long segments to follow terrain
 const HB_HEADING = (27.5 * Math.PI) / 180;
 const CORRIDORS = [
   { cx: 0, cz: 5, ax: Math.sin(HB_HEADING), az: -Math.cos(HB_HEADING), halfLen: 530, halfWidth: 60 },
-  { cx: -2311, cz: 1889, ax: -0.9744, az: 0.2262, halfLen: 500, halfWidth: 42 },
+  { cx: -2373, cz: 1858, ax: -0.9522, az: -0.3057, halfLen: 500, halfWidth: 42 },
 ];
 function inBridgeCorridor([x, z]) {
   for (const c of CORRIDORS) {

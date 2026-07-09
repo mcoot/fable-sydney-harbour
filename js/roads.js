@@ -1,10 +1,13 @@
 // Roads: flat ribbons draped over the terrain, merged into one geometry
-// per road class. CBD/lower-north-shore streets come from roads_cbd.json;
-// arterials across the whole extent from arterials.json.
+// per road class. Detail-area streets and paths (see DETAIL_AREAS in
+// geo.js) come from roads_detail.json; arterials across the whole extent
+// from arterials.json.
 import * as THREE from 'three';
 import { loadHeightfield } from './heightfield.js';
 
-const WIDTH = [19, 13, 10, 7.5, 5.5]; // by class: motorway..minor
+// By class: motorway, major, secondary, tertiary, minor street,
+// pedestrian mall, walking path/steps/trail.
+const WIDTH = [19, 13, 10, 7.5, 5.5, 8, 2.2];
 const LIFT = 0.55; // metres above terrain (z-fighting)
 const MAX_SEG = 70; // subdivide long segments to follow terrain
 
@@ -133,16 +136,19 @@ export async function build(ctx) {
   const group = new THREE.Group();
   group.name = 'roads';
 
-  const [cbd, art] = await Promise.all([
-    fetch('data/roads_cbd.json').then((r) => r.json()),
+  const [detail, art] = await Promise.all([
+    fetch('data/roads_detail.json').then((r) => r.json()),
     fetch('data/arterials.json').then((r) => r.json()),
   ]);
 
   // Arterials: majors only, muted.
   group.add(buildRibbons(art.roads, hf, 0x4c4f55));
-  // CBD & lower north shore: full street grid, slightly lighter.
-  group.add(buildRibbons(cbd.roads.filter((r) => r.c >= 2), hf, 0x585b60));
-  group.add(buildRibbons(cbd.roads.filter((r) => r.c < 2), hf, 0x4c4f55));
+  // Detail areas: full street grid, slightly lighter.
+  group.add(buildRibbons(detail.roads.filter((r) => r.c >= 2 && r.c <= 4), hf, 0x585b60));
+  group.add(buildRibbons(detail.roads.filter((r) => r.c < 2), hf, 0x4c4f55));
+  // Pedestrian malls and walking paths: warm paving tones.
+  group.add(buildRibbons(detail.roads.filter((r) => r.c === 5), hf, 0x8b8577));
+  group.add(buildRibbons(detail.roads.filter((r) => r.c === 6), hf, 0x93876e));
 
   return group;
 }

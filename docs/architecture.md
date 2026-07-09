@@ -25,10 +25,14 @@ the terrarium tiles are cached alongside them by the bake itself:
   punched out of the land, inners re-added as islands.
 - `islands.json` — `place=island|islet` polygons (Goat Island, Fort
   Denison etc. are mapped this way, not as coastline).
-- `roads_cbd.json` / `arterials.json` — highway ways; tunnels dropped.
-- `buildings.json` — footprints + height/levels tags for the CBD box;
-  footprints near custom landmark models are excluded (see `EXCLUDE`).
-- `parks.json` — parks/green space for the inner area.
+- `arterials.json` — motorway/trunk/primary ways for the whole extent.
+- `detail_<area>.json` — one combined extract (streets + walking paths +
+  building footprints + green space) per detail area in `js/geo.js`
+  `DETAIL_AREAS` (CBD, lower north shore, Mosman, Manly, Watsons Bay,
+  inner suburbs). Areas overlap; the bake dedupes by way id. Footprints
+  near custom landmark models are excluded (see `EXCLUDE`).
+- `parks.json` — parks/green space for the inner focus box (merged with
+  the detail areas' green space at bake time).
 - Terrarium elevation PNGs (AWS `elevation-tiles-prod`, z12), decoded
   with pngjs.
 
@@ -48,7 +52,8 @@ Processing:
    0.1 m.
 
 Outputs: `coastline.json` (land/water/island polygons), `heightmap.bin`
-(+ `.json` meta), `roads_cbd.json`, `arterials.json`, `buildings.json`,
+(+ `.json` meta), `roads_detail.json` (classes 0-4 streets, 5 pedestrian
+malls, 6 walking paths), `arterials.json`, `buildings.json`,
 `parks.json`.
 
 ## Runtime modules (`js/`)
@@ -100,7 +105,7 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   Head mast, Taronga, Garden Island ships, Rose Bay seaplanes, Shark
   Island); `landmarks/manly.js` holds Manly wharf, St Patrick's, and an
   "absolute" module (like `ferries.js`) that terrain-follows via the
-  heightfield for the Corso shopfront mall, the two surf clubs (with
+  heightfield for the Corso paving, the two surf clubs (with
   patrol flags), the Norfolk pine rows, Fairy Bower (walkway + rock
   pool probed to the model's waterline), Shelly Beach (kiosk, palms,
   kayaks on its terrain-edit sand pad), the Quarantine Station, the
@@ -113,24 +118,22 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   leans forward over near-rim bronze glass; each hall is 3 nested
   north-facing sails + a small south-facing foyer shell.
   `landmarks/northshore.js` is an absolute module for the lower north
-  shore (outside the OSM buildings box): the Chatswood tower cluster +
-  The Concourse, St Leonards towers + Royal North Shore Hospital, the
-  Crows Nest shopfront strip, Artarmon's industrial estate, the two TV
-  masts (blinking beacons), and the Waverton foreshore (Coal Loader,
-  HMAS Waterhen, gum-planted Balls Head/Berry Island). Its towers/infill
-  reuse `buildings.js`'s exported window-emissive shader, and
-  `buildings.js` keeps the procedural scatter out of those precincts
-  (`NS_EXCLUDE`) while densifying the ring around Chatswood. Waterfront
+  shore pieces OSM footprints can't supply: The Concourse's curved
+  shell, the two TV masts (blinking beacons), the little North Shore
+  line stations, and the Waverton foreshore (Coal Loader, HMAS
+  Waterhen, gum-planted Balls Head/Berry Island); the building stock
+  itself (Chatswood/St Leonards towers, Crows Nest strip, Artarmon
+  sheds, RNSH) comes from the detail extracts. Waterfront
   pieces probe the heightfield for the model's shoreline (Berrys Bay is
   over-carved at 48 m cells, so real-world anchors can start in water).
-  `landmarks/innersuburbs.js` covers the inner city outside/under the OSM
-  box: instanced Victorian terrace rows (per-unit terrain stepping) and
-  high-street shopfront strips for Redfern, south Surry Hills, Newtown
-  and Glebe, the Anzac Bridge (pylons + cable fans; roads.js cuts major
+  `landmarks/innersuburbs.js` similarly keeps only the curated inner-city
+  pieces: the Anzac Bridge (pylons + cable fans; roads.js cuts major
   roads in its corridor like the Harbour Bridge's), Glebe Island silos,
-  the Fish Market (shore-probed), Carriageworks sheds, the Sydney Uni
-  quadrangle and St Stephen's. The Woolloomooloo Finger Wharf survives
-  the bake as an OSM extrusion, so the module only moors yachts along it.
+  the Fish Market (shore-probed), the Sydney Uni quadrangle, Redfern and
+  Newtown stations and St Stephen's — the terrace rows and high-street
+  strips are real OSM footprints now. The Woolloomooloo Finger Wharf
+  survives the bake as an OSM extrusion, so the module only moors yachts
+  along it.
   The Anzac Bridge abutments are the midline of the two OSM carriageway
   water-crossing segments in `arterials.json` (heading WNW — Glebe Island
   is north of the Pyrmont end); keep them and the roads.js corridor in
@@ -146,7 +149,7 @@ that can't touch page globals.
 ## Known simplifications
 
 - Terrain cells are ~48 m — small bays/inlets are chunky close-up.
-- Suburb buildings are procedural boxes outside the CBD data box.
+- Suburb buildings are procedural boxes outside the detail-area boxes.
 - Ferry wakes/routes are stylised; routes are hand-picked waypoints.
 - No broad vegetation meshes; bushland is a terrain colour (the only
   modelled trees are landmark accents, e.g. the Manly Norfolk pines).

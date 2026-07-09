@@ -5,7 +5,7 @@
 // runtime files under data/:
 //   coastline.json  — closed land polygons, local metres
 //   heightmap.bin/.json — Int16 height grid, land/water masked by coastline
-//   roads_cbd.json, arterials.json — polylines with road class
+//   roads_detail.json, arterials.json — polylines with road class
 //   buildings.json  — footprint polygons + heights
 //   parks.json      — green-space polygons
 //
@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
-import { toLocal, EXTENT, extentLocal } from '../js/geo.js';
+import { toLocal, EXTENT, extentLocal, DETAIL_AREAS, LANDMARK_CLEARANCES } from '../js/geo.js';
 
 const CACHE = process.env.OSM_CACHE || path.join(import.meta.dirname, '..', '.osm-cache');
 fs.mkdirSync(CACHE, { recursive: true });
@@ -36,6 +36,29 @@ function loadOsm(name) {
   for (const el of raw.elements) {
     if (el.type === 'node') nodes.set(el.id, el);
     else if (el.type === 'way') ways.push(el);
+  }
+  return { nodes, ways };
+}
+
+// Merge the per-area detail extracts (see DETAIL_AREAS in js/geo.js) into a
+// single node map + way list. Areas overlap, so ways are deduped by id.
+function loadDetails() {
+  const files = Object.keys(DETAIL_AREAS).map((k) => `detail_${k}.json`);
+  const missing = files.filter((f) => !fs.existsSync(path.join(CACHE, f)));
+  if (missing.length) {
+    throw new Error(`missing detail extracts: ${missing.join(', ')} — run scripts/fetch-osm.sh`);
+  }
+  const nodes = new Map();
+  const ways = [];
+  const seen = new Set();
+  for (const f of files) {
+    const part = loadOsm(f);
+    for (const [id, n] of part.nodes) nodes.set(id, n);
+    for (const w of part.ways) {
+      if (seen.has(w.id)) continue;
+      seen.add(w.id);
+      ways.push(w);
+    }
   }
   return { nodes, ways };
 }
@@ -614,23 +637,27 @@ async function bakeHeightmap(landPolys, waterPolys, islandPolys) {
 
 // ----------------------------------------------------------------- roads
 
-function bakeRoads(file, outName, tol) {
-  const { nodes, ways } = loadOsm(file);
-  const CLASS = {
-    motorway: 0, motorway_link: 0, trunk: 1, trunk_link: 1,
-    primary: 1, primary_link: 1, secondary: 2, secondary_link: 2,
-    tertiary: 3, tertiary_link: 3,
-  };
-  const seen = new Set();
+// Road classes 0-4 match roads.js WIDTH: motorway..minor street. Class 5 is
+// pedestrian streets/malls (the Corso), class 6 walking paths/steps/trails.
+// Explicit allowlist: building/park ways in the detail extracts can carry
+// stray highway values (elevator, corridor) that must not become streets.
+const ROAD_CLASS = {
+  motorway: 0, motorway_link: 0, trunk: 1, trunk_link: 1,
+  primary: 1, primary_link: 1, secondary: 2, secondary_link: 2,
+  tertiary: 3, tertiary_link: 3,
+  residential: 4, unclassified: 4, living_street: 4,
+  pedestrian: 5, footway: 6, path: 6, steps: 6, cycleway: 6, track: 6,
+};
+
+function bakeWays(ways, nodes, outName, tol) {
   const out = [];
   for (const w of ways) {
-    if (seen.has(w.id)) continue;
-    seen.add(w.id);
     // Tunnels (Harbour Tunnel, Lane Cove Tunnel, ...) are underground —
     // rendering them as surface ribbons drapes them across the water.
     const t = w.tags?.tunnel;
     if (t && t !== 'no') continue;
-    const cls = CLASS[w.tags?.highway] ?? 4;
+    const cls = ROAD_CLASS[w.tags?.highway];
+    if (cls === undefined) continue;
     let pts = wayToLocal(w, nodes);
     pts = simplify(pts, tol);
     if (pts.length < 2) continue;
@@ -640,25 +667,27 @@ function bakeRoads(file, outName, tol) {
   console.log(`${outName}: ${out.length} ways`);
 }
 
+function bakeArterials() {
+  const { nodes, ways } = loadOsm('arterials.json');
+  bakeWays(ways, nodes, 'arterials.json', 12);
+}
+
+function bakeStreets(details) {
+  const ways = details.ways.filter((w) => w.tags?.highway);
+  bakeWays(ways, details.nodes, 'roads_detail.json', 2.5);
+}
+
 // ------------------------------------------------------------- buildings
 
-// Landmarks get hand-built models; drop OSM footprints near their anchors.
-const EXCLUDE = [
-  { lat: -33.85680, lon: 151.21530, r: 190 }, // Opera House
-  { lat: -33.87045, lon: 151.20885, r: 70 },  // Sydney Tower podium
-  { lat: -33.84755, lon: 151.20990, r: 130 }, // Luna Park
-  { lat: -33.84605, lon: 151.20355, r: 55 },  // Blues Point Tower
-  { lat: -33.86230, lon: 151.20130, r: 90 },  // Crown Sydney
-  { lat: -33.86370, lon: 151.20130, r: 80 },  // Int'l Tower 1 (approx row)
-  { lat: -33.86470, lon: 151.20170, r: 80 },
-  { lat: -33.86570, lon: 151.20210, r: 80 },
-].map(({ lat, lon, r }) => ({ ...toLocal(lat, lon), r }));
+// Landmarks get hand-built models; drop OSM footprints near their anchors
+// (list shared with the runtime gap-fill scatter via geo.js).
+const EXCLUDE = LANDMARK_CLEARANCES.map(({ lat, lon, r }) => ({ ...toLocal(lat, lon), r }));
 
-function bakeBuildings() {
-  const { nodes, ways } = loadOsm('buildings.json');
+function bakeBuildings(details) {
+  const { nodes } = details;
+  const ways = details.ways.filter((w) => w.tags?.building);
   const out = [];
   for (const w of ways) {
-    if (!w.tags) continue;
     let pts = wayToLocal(w, nodes);
     if (pts.length < 4) continue;
     pts = pts.slice(0, -1); // drop closing dup
@@ -690,8 +719,63 @@ function bakeBuildings() {
 
 // ----------------------------------------------------------------- parks
 
-function bakeParks() {
-  const { nodes, ways } = loadOsm('parks.json');
+// No-build overlay: bush reserves/national park, cemeteries, rail corridors
+// (reserves.json holds plain ways and multipolygon relations). The runtime
+// gap-fill scatter treats these as occupied; terrain colouring ignores them.
+function bakeReserves() {
+  const raw = JSON.parse(fs.readFileSync(path.join(CACHE, 'reserves.json'), 'utf8'));
+  const nodes = new Map();
+  const waysById = new Map();
+  const rels = [];
+  for (const el of raw.elements) {
+    if (el.type === 'node') nodes.set(el.id, el);
+    else if (el.type === 'way') waysById.set(el.id, el);
+    else if (el.type === 'relation') rels.push(el);
+  }
+  const out = [];
+  function add(ids) {
+    let pts = [];
+    for (const id of ids) {
+      const n = nodes.get(id);
+      if (n) {
+        const { x, z } = toLocal(n.lat, n.lon);
+        pts.push([x, z]);
+      }
+    }
+    if (pts.length < 4) return;
+    pts = clipPolyToExtent(pts.slice(0, -1));
+    if (pts.length < 3) return;
+    pts = simplify([...pts, pts[0]], 6).slice(0, -1);
+    if (pts.length >= 3 && Math.abs(signedArea(pts)) > 3000) {
+      out.push(pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]));
+    }
+  }
+  const inRel = new Set();
+  for (const rel of rels) {
+    const outers = (rel.members || [])
+      .filter((m) => m.type === 'way' && m.role !== 'inner')
+      .map((m) => waysById.get(m.ref))
+      .filter(Boolean);
+    for (const w of outers) inRel.add(w.id);
+    for (const ring of assembleRings(outers, nodes)) add(ring);
+  }
+  for (const w of waysById.values()) {
+    if (inRel.has(w.id) || !w.tags) continue;
+    if (w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
+    add([...w.nodes]);
+  }
+  console.log(`reserves: ${out.length} no-build polygons`);
+  return out;
+}
+
+function bakeParks(details) {
+  const base = loadOsm('parks.json');
+  const isPark = (w) => /^(park|garden|pitch|golf_course)$/.test(w.tags?.leisure) ||
+    /^(grass|recreation_ground)$/.test(w.tags?.landuse);
+  const detailParks = details.ways.filter(isPark);
+  const seen = new Set(detailParks.map((w) => w.id));
+  const ways = [...detailParks, ...base.ways.filter((w) => !seen.has(w.id))];
+  const nodes = new Map([...base.nodes, ...details.nodes]);
   const out = [];
   for (const w of ways) {
     let pts = wayToLocal(w, nodes);
@@ -700,7 +784,10 @@ function bakeParks() {
     pts = pts.slice(0, -1);
     if (pts.length >= 3) out.push(pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]));
   }
-  fs.writeFileSync(path.join(OUT, 'parks.json'), JSON.stringify({ parks: out }));
+  fs.writeFileSync(
+    path.join(OUT, 'parks.json'),
+    JSON.stringify({ parks: out, reserves: bakeReserves() })
+  );
   console.log(`parks.json: ${out.length} polygons`);
 }
 
@@ -719,8 +806,9 @@ fs.writeFileSync(
   })
 );
 await bakeHeightmap(mainland, water, allIslands);
-bakeRoads('roads_cbd.json', 'roads_cbd.json', 2.5);
-bakeRoads('arterials.json', 'arterials.json', 12);
-bakeBuildings();
-bakeParks();
+const details = loadDetails();
+bakeArterials();
+bakeStreets(details);
+bakeBuildings(details);
+bakeParks(details);
 console.log('bake complete');

@@ -37,12 +37,11 @@ const LANDMARKS = [
   ['./manly.js', 'createManlyWharf', -33.79981, 151.28416, 1.7, 240],
   ['./manly.js', 'createStPatricks', -33.80250, 151.29350, 34, 300],
   ['./manly.js', 'createManlyExtras', -33.8523, 151.2108, 0, 0],
-  // Lower north shore (absolute module: Chatswood, St Leonards, Crows Nest,
-  // Artarmon, the TV masts and the Waverton foreshore).
+  // Lower north shore (absolute module: The Concourse, the TV masts, the
+  // Waverton foreshore and the little North Shore line stations).
   ['./northshore.js', 'createNorthShore', -33.8523, 151.2108, 0, 0],
-  // Inner suburbs (absolute module: terraces + high streets for Redfern,
-  // Surry Hills, Newtown and Glebe, the Finger Wharf, Anzac Bridge, Fish
-  // Market, Carriageworks and Sydney Uni).
+  // Inner suburbs (absolute module: Finger Wharf yachts, Anzac Bridge +
+  // silos, Fish Market, Sydney Uni quadrangle, stations, St Stephen's).
   ['./innersuburbs.js', 'createInnerSuburbs', -33.8523, 151.2108, 0, 0],
 ];
 

@@ -55,9 +55,12 @@ function cyl(group, mat, rTop, rBot, h, x, y, z, segs = 10) {
 // 4-sided pyramid hip roof (cone rotated 45deg), sized to overhang w x d.
 function hipRoof(group, mat, w, d, h, x, y, z) {
   const r = Math.hypot(w, d) / 2;
-  const mesh = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), mat);
+  // 45° baked into the geometry: object scale applies before rotation, so
+  // scaling a rotated mesh would stretch the roof along the diagonal.
+  const geo = new THREE.ConeGeometry(r, h, 4);
+  geo.rotateY(Math.PI / 4);
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
-  mesh.rotation.y = Math.PI / 4;
   mesh.position.set(x, y + h / 2, z);
   mesh.castShadow = true;
   group.add(mesh);

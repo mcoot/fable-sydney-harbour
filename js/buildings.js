@@ -3,7 +3,7 @@
 // remaining suburbs at plausible density.
 import * as THREE from 'three';
 import { loadHeightfield } from './heightfield.js';
-import { toLocal } from './geo.js';
+import { toLocal, DETAIL_AREAS, LANDMARK_CLEARANCES } from './geo.js';
 
 function rand(seed) {
   // Mulberry32
@@ -88,7 +88,11 @@ export async function build(ctx) {
   group.name = 'buildings';
 
   // ---- OSM footprint extrusions --------------------------------------
-  const data = await fetch('data/buildings.json').then((r) => r.json());
+  const [data, roadData, parkData] = await Promise.all([
+    fetch('data/buildings.json').then((r) => r.json()),
+    fetch('data/roads_detail.json').then((r) => r.json()),
+    fetch('data/parks.json').then((r) => r.json()).catch(() => ({ parks: [] })),
+  ]);
   const positions = [];
   const colors = [];
   const indices = [];
@@ -205,42 +209,15 @@ export async function build(ctx) {
 
   // ---- procedural suburbs --------------------------------------------
   // Scatter small houses on land across the modelled extent, densest near
-  // the harbour/CBD, thinning to the west; none on steep slopes, in parks
-  // areas (approx by bush colouring rule: high ground), or where OSM
-  // buildings already exist (approx: inside the CBD data box).
-  const CBD_BOX = { minX: -2000, maxX: 1900, minZ: -2200, maxZ: 3800 };
-  // Hand-modelled precincts (landmarks/northshore.js + innersuburbs.js):
-  // keep the random scatter out so it doesn't poke through the placed
-  // towers/terraces/strips.
-  const NS_EXCLUDE = [
-    // lower north shore
-    [-33.7972, 151.1803, 480], // Chatswood CBD cluster
-    [-33.8221, 151.1924, 380], // St Leonards towers + RNSH
-    [-33.8245, 151.2000, 250], // Crows Nest village strip
-    [-33.8259, 151.1972, 100], // Crows Nest metro box
-    [-33.8095, 151.1793, 430], // Artarmon industrial estate
-    [-33.8088, 151.1856, 70],  // Artarmon station
-    [-33.8380, 151.1936, 70],  // Waverton station
-    [-33.8330, 151.1912, 70],  // Wollstonecraft station
-    // inner suburbs
-    [-33.8935, 151.2015, 420], // Redfern/Darlington terraces
-    [-33.8890, 151.2120, 310], // south Surry Hills terraces
-    [-33.8985, 151.1815, 360], // Newtown/Erskineville terraces
-    [-33.8785, 151.1845, 320], // Glebe terraces
-    [-33.8940, 151.1845, 200], // King St strip (east)
-    [-33.8975, 151.1785, 200], // King St strip (west)
-    [-33.9010, 151.1762, 160], // King St strip (St Peters end)
-    [-33.8886, 151.2120, 150], // Crown St strip
-    [-33.8804, 151.1890, 180], // Glebe Point Rd strip
-    [-33.8875, 151.1873, 230], // Sydney Uni quadrangle
-    [-33.8950, 151.1920, 220], // Carriageworks/Eveleigh
-    [-33.8917, 151.1983, 80],  // Redfern station
-    [-33.8967, 151.1747, 80],  // St Stephen's
-    [-33.8731, 151.1890, 130], // Fish Market
-    [-33.8700, 151.1806, 90],  // Glebe Island silos
-  ].map(([lat, lon, r]) => {
-    const { x, z } = toLocal(lat, lon);
-    return [x, z, r * r];
+  // the harbour/CBD, thinning to the west; none on steep slopes or in
+  // bushland (approx: high ground). The detail-area boxes carry real OSM
+  // footprints, so the blind scatter stays out of them; a separate
+  // occupancy-aware gap-fill pass below restores plausible density where
+  // OSM's residential mapping is patchy.
+  const DETAIL_BOXES = Object.values(DETAIL_AREAS).map((a) => {
+    const nw = toLocal(a.maxLat, a.minLon);
+    const se = toLocal(a.minLat, a.maxLon);
+    return { minX: nw.x, maxX: se.x, minZ: nw.z, maxZ: se.z };
   });
   const rng2 = rand(1234);
   const houseGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -268,14 +245,12 @@ export async function build(ctx) {
     const z = hf.minZ + rng2() * (hf.maxZ - hf.minZ);
     const y = hf.heightAt(x, z);
     if (y <= 1 || y > 170) continue; // water or high bushland
-    if (x > CBD_BOX.minX && x < CBD_BOX.maxX && z > CBD_BOX.minZ && z < CBD_BOX.maxZ) continue;
-    if (NS_EXCLUDE.some(([ex, ez, r2]) => (x - ex) * (x - ex) + (z - ez) * (z - ez) < r2)) continue;
+    if (DETAIL_BOXES.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)) continue;
 
     // density: falls off with distance from the two CBDs (Sydney and
     // Parramatta); bushland (national parks, steep ground) thins hard
     const dCBD = Math.hypot(x - 300, z - 1500) / 1000; // km-ish
     const dPar = Math.hypot(x + 19200, z - 4200) / 1000;
-    const dChat = Math.hypot(x + 2820, z + 6123) / 1000; // Chatswood
     let density = Math.max(1 / (1 + dCBD * 0.16), 0.8 / (1 + dPar * 0.3));
     const hE = hf.heightAt(x + 40, z);
     const hW = hf.heightAt(x - 40, z);
@@ -291,14 +266,11 @@ export async function build(ctx) {
     if (y > 120) density *= 0.25; // upper ridges: mostly bush
     if (rng2() > density) continue;
 
-    // Parramatta core gets a high-rise cluster (Sydney's second CBD);
-    // Chatswood's ring gets mid-rise flats around the hand-modelled towers.
+    // Parramatta core gets a high-rise cluster (Sydney's second CBD).
     const parCore = dPar < 0.8;
-    const chatRing = dChat < 1.1;
-    const isFlat = rng2() < (parCore ? 0.5 : chatRing ? 0.75 : 0.94);
+    const isFlat = rng2() < (parCore ? 0.5 : 0.94);
     const hgt = isFlat ? 3.5 + rng2() * 4
       : parCore ? 30 + rng2() * 90
-      : chatRing ? 15 + rng2() * 25
       : 12 + rng2() * 18; // houses vs flats
     const wx = 9 + rng2() * 9;
     const wz = 9 + rng2() * 9;
@@ -318,6 +290,125 @@ export async function build(ctx) {
   inst.instanceMatrix.needsUpdate = true;
   if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   group.add(inst);
+
+  // ---- detail-area gap fill --------------------------------------------
+  // OSM's residential mapping inside the detail boxes is patchy (whole
+  // blocks of Balmain, Vaucluse or Willoughby have no footprints), so an
+  // occupancy grid marks everything real — footprints, road ribbons, parks,
+  // bush reserves, landmark clearances — and unclaimed land cells roll for
+  // a low-rise house. Streets stay visible because their cells are marked.
+  const CELL = 15; // metres; one cell ≈ one inner-suburb lot
+  const gMinX = Math.min(...DETAIL_BOXES.map((b) => b.minX));
+  const gMinZ = Math.min(...DETAIL_BOXES.map((b) => b.minZ));
+  const gw = Math.ceil((Math.max(...DETAIL_BOXES.map((b) => b.maxX)) - gMinX) / CELL);
+  const gh = Math.ceil((Math.max(...DETAIL_BOXES.map((b) => b.maxZ)) - gMinZ) / CELL);
+  const occ = new Uint8Array(gw * gh);
+  const mark = (x, z, pad) => {
+    const c0 = Math.max(0, Math.floor((x - pad - gMinX) / CELL));
+    const c1 = Math.min(gw - 1, Math.floor((x + pad - gMinX) / CELL));
+    const r0 = Math.max(0, Math.floor((z - pad - gMinZ) / CELL));
+    const r1 = Math.min(gh - 1, Math.floor((z + pad - gMinZ) / CELL));
+    for (let r = r0; r <= r1; r++) {
+      for (let cc = c0; cc <= c1; cc++) occ[r * gw + cc] = 1;
+    }
+  };
+
+  for (const b of data.buildings) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of b.p) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    mark((minX + maxX) / 2, (minZ + maxZ) / 2, Math.max(maxX - minX, maxZ - minZ) / 2 + 3);
+  }
+  const RW = [19, 13, 10, 7.5, 5.5, 8, 2.2]; // ribbon widths by class (roads.js)
+  for (const road of roadData.roads) {
+    const pad = RW[road.c] / 2 + 3;
+    for (let i = 0; i < road.p.length - 1; i++) {
+      const [ax, az] = road.p[i];
+      const [bx, bz] = road.p[i + 1];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / CELL));
+      for (let s2 = 0; s2 <= steps; s2++) {
+        mark(ax + ((bx - ax) * s2) / steps, az + ((bz - az) * s2) / steps, pad);
+      }
+    }
+  }
+  // Parks + reserves: scanline-fill their polygons into the grid.
+  for (const poly of [...parkData.parks, ...(parkData.reserves || [])]) {
+    let zMin = Infinity, zMax = -Infinity;
+    for (const [, z] of poly) {
+      if (z < zMin) zMin = z;
+      if (z > zMax) zMax = z;
+    }
+    const r0 = Math.max(0, Math.floor((zMin - gMinZ) / CELL));
+    const r1 = Math.min(gh - 1, Math.floor((zMax - gMinZ) / CELL));
+    for (let r = r0; r <= r1; r++) {
+      const z = gMinZ + (r + 0.5) * CELL;
+      const xs = [];
+      for (let i = 0; i < poly.length; i++) {
+        const [ax, az] = poly[i];
+        const [bx, bz] = poly[(i + 1) % poly.length];
+        if ((az <= z && bz > z) || (bz <= z && az > z)) {
+          xs.push(ax + ((z - az) / (bz - az)) * (bx - ax));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, Math.floor((xs[k] - gMinX) / CELL));
+        const c1 = Math.min(gw - 1, Math.floor((xs[k + 1] - gMinX) / CELL));
+        for (let cc = c0; cc <= c1; cc++) occ[r * gw + cc] = 1;
+      }
+    }
+  }
+  for (const { lat, lon, r } of LANDMARK_CLEARANCES) {
+    const p2 = toLocal(lat, lon);
+    mark(p2.x, p2.z, r);
+  }
+
+  const infill = new THREE.InstancedMesh(houseGeo, houseMat, 80000);
+  let placedI = 0;
+  for (let r = 0; r < gh && placedI < infill.count; r++) {
+    const z = gMinZ + (r + 0.5) * CELL;
+    for (let c2 = 0; c2 < gw && placedI < infill.count; c2++) {
+      if (occ[r * gw + c2]) continue;
+      const x = gMinX + (c2 + 0.5) * CELL;
+      if (!DETAIL_BOXES.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)) continue;
+      // density: inner terrace suburbs pack tighter than the leafy shores
+      const dCBD = Math.hypot(x - 300, z - 1500) / 1000;
+      if (rng2() > Math.min(0.75, Math.max(0.45, 0.75 - dCBD * 0.035))) continue;
+      const jx = x + (rng2() - 0.5) * 7;
+      const jz = z + (rng2() - 0.5) * 7;
+      const y = hf.heightAt(jx, jz);
+      if (y <= 1.2 || y > 170) continue;
+      const hE = hf.heightAt(jx + 30, jz);
+      const hW = hf.heightAt(jx - 30, jz);
+      const hS = hf.heightAt(jx, jz + 30);
+      const hN = hf.heightAt(jx, jz - 30);
+      if (hE <= 0 || hW <= 0 || hS <= 0 || hN <= 0) continue; // beach/shore
+      const slope = Math.abs(hE - hW) / 60 + Math.abs(hS - hN) / 60;
+      if (slope > 0.4) continue;
+      // walk-up flats belong to the inner ring; the outer shores and
+      // headlands stay low-rise
+      const isHouse = rng2() < (dCBD < 4.5 ? 0.93 : 0.985);
+      const hgt = isHouse ? 3.8 + rng2() * 3.4 : 10 + rng2() * 8;
+      v.set(jx, y + slope * 7 + hgt / 2 - 0.8, jz);
+      q.setFromAxisAngle(up, rng2() * Math.PI);
+      s.set(8 + rng2() * 4.5, hgt, 8 + rng2() * 4.5);
+      m.compose(v, q, s);
+      infill.setMatrixAt(placedI, m);
+      cCol.setHex(FACADES[Math.floor(rng2() * FACADES.length)]).multiplyScalar(0.9 + rng2() * 0.2);
+      infill.setColorAt(placedI, cCol);
+      placedI++;
+    }
+  }
+  infill.count = placedI;
+  infill.castShadow = true;
+  infill.receiveShadow = true;
+  infill.instanceMatrix.needsUpdate = true;
+  if (infill.instanceColor) infill.instanceColor.needsUpdate = true;
+  group.add(infill);
 
   // Night windows: gentle emissive glow on all building meshes.
   group.userData.update = (dt, dayCycle) => {

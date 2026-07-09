@@ -1,8 +1,9 @@
 // Manly and North Head: the ferry wharf, St Patrick's Seminary on the hill,
-// the Corso shopfront mall, the surf clubs and Norfolk pine rows along the
-// beaches, Fairy Bower (walkway + rock pool), Shelly Beach (kiosk, palms,
-// kayaks), the Quarantine Station, the North Head lookout — and a resident
-// shark doing slow laps of the Fairy Bower cove (say hi).
+// the Corso paving (its shopfronts are real OSM footprints), the surf clubs
+// and Norfolk pine rows along the beaches, Fairy Bower (walkway + rock
+// pool), Shelly Beach (kiosk, palms, kayaks), the Quarantine Station, the
+// North Head lookout — and a resident shark doing slow laps of the Fairy
+// Bower cove (say hi).
 //
 // createManlyWharf / createStPatricks follow the standard placed-landmark
 // contract. createManlyExtras is an "absolute" module like ferries.js: it is
@@ -31,7 +32,6 @@ const M = {
   pineDark: std(0x233D26, { roughness: 0.95 }),
   trunk: std(0x6E5A43, { roughness: 0.95 }),
   sign: std(0xD8494A, { roughness: 0.6 }),
-  awning: std(0x4A5A50, { roughness: 0.8 }),
   paving: std(0xCFC7B4, { roughness: 0.95 }),
   palm: std(0x3E6B35, { roughness: 0.95 }),
   lawn: std(0x6F8A4A, { roughness: 1 }),
@@ -41,11 +41,6 @@ const M = {
   sharkGrey: std(0x7A8994, { roughness: 0.55 }),
   sharkBelly: std(0xE9EFF1, { roughness: 0.55 }),
 };
-
-// Eclectic Corso parapet palette.
-const CORSO_TINTS = [0xEFE0C8, 0xD9B9A0, 0x9AA48E, 0xB98F76, 0xCFC3A6, 0x8E9BA6].map(
-  (c) => std(c, { roughness: 0.85 })
-);
 
 function box(group, mat, w, h, d, x, y, z, ry = 0) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -68,9 +63,12 @@ function cyl(group, mat, rTop, rBot, h, x, y, z, segs = 10) {
 
 function hipRoof(group, mat, w, d, h, x, y, z) {
   const r = Math.hypot(w, d) / 2;
-  const mesh = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), mat);
+  // 45° baked into the geometry: object scale applies before rotation, so
+  // scaling a rotated mesh would stretch the roof along the diagonal.
+  const geo = new THREE.ConeGeometry(r, h, 4);
+  geo.rotateY(Math.PI / 4);
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
-  mesh.rotation.y = Math.PI / 4;
   mesh.position.set(x, y + h / 2, z);
   mesh.castShadow = true;
   group.add(mesh);
@@ -220,42 +218,19 @@ function plantPines(group, hf, spots) {
 }
 
 // The Corso: Manly's pedestrian mall from the wharf to the ocean beach.
-// Paved spine + parapet shopfronts with awnings and under-awning lamp
-// strips on both sides (terrain is pre-flattened by the manlyCorso edit).
-function buildCorso(group, hf, lampMat) {
+// Just the paved spine — the shopfronts either side are real OSM footprints
+// now (terrain is pre-flattened by the manlyCorso edit).
+function buildCorso(group, hf) {
   const A = toLocal(-33.7995, 151.2851); // wharf end
   const B = toLocal(-33.7970, 151.2878); // beach end
   const len = Math.hypot(B.x - A.x, B.z - A.z);
   const dirX = (B.x - A.x) / len, dirZ = (B.z - A.z) / len;
-  const perpX = -dirZ, perpZ = dirX;
   const ry = Math.atan2(-dirZ, dirX);
 
   const paving = box(group, M.paving, len + 8, 0.35,
     22, A.x + dirX * len * 0.5, hf.heightAt(A.x + dirX * len * 0.5, A.z + dirZ * len * 0.5) + 0.25,
     A.z + dirZ * len * 0.5, ry);
   paving.castShadow = false;
-
-  const slots = Math.floor(len / 6);
-  for (let i = 0; i < slots; i++) {
-    for (const side of [-1, 1]) {
-      if ((i * 7 + side + 9) % 9 === 0) continue; // laneway gaps
-      const t = (i + 0.5) / slots;
-      const x = A.x + dirX * len * t + perpX * side * 14.5;
-      const z = A.z + dirZ * len * t + perpZ * side * 14.5;
-      const y = hf.heightAt(x, z);
-      if (y < 1) continue;
-      const h = 6 + ((i * 5 + side * 3 + 9) % 3) * 1.6;
-      // stride 5 is coprime with the palette size, so both sides cycle
-      // through every tint instead of alternating two
-      box(group, CORSO_TINTS[(i * 5 + (side > 0 ? 3 : 0)) % CORSO_TINTS.length], 5.8, h, 11, x, y - 0.5 + h / 2, z, ry);
-      // awning toward the mall + warm light strip beneath
-      const ax = x - perpX * side * 7.2;
-      const az = z - perpZ * side * 7.2;
-      box(group, M.awning, 5.6, 0.3, 3.4, ax, y + 3.3, az, ry);
-      const strip = box(group, lampMat, 5.2, 0.26, 0.5, ax - perpX * side * 1.5, y + 3.0, az - perpZ * side * 1.5, ry);
-      strip.castShadow = false;
-    }
-  }
 }
 
 // Surf life saving club: white parapet block facing the beach, with the
@@ -468,21 +443,15 @@ export function createManlyExtras() {
   const g = new THREE.Group();
   g.name = 'manlyExtras';
 
-  // Night + animation hooks must exist synchronously (index.js reads them
-  // right after the factory returns); the async terrain load fills them in.
-  const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xF5EAD0, emissive: 0xFFD9A0, emissiveIntensity: 0, roughness: 0.5,
-  });
-  g.userData.setNight = (f) => {
-    lampMat.emissiveIntensity = THREE.MathUtils.clamp(f, 0, 1) * 1.8;
-  };
+  // The animation hook must exist synchronously (index.js reads it right
+  // after the factory returns); the async terrain load fills it in.
   const swimmers = [];
   g.userData.update = (dt) => {
     for (const swim of swimmers) swim(dt);
   };
 
   loadHeightfield().then((hf) => {
-    buildCorso(g, hf, lampMat);
+    buildCorso(g, hf);
     buildSurfClub(g, hf, -33.8007, 151.2872, Math.PI / 2 + 0.25); // South Steyne
     buildSurfClub(g, hf, -33.7946, 151.2898, Math.PI / 2 + 0.1); // North Steyne
     buildFairyBower(g, hf);

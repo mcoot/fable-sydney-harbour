@@ -1,20 +1,19 @@
-// Inner-city suburbs around the CBD: Victorian terrace rows and high-street
-// shopfront strips for Redfern/Darlington, south Surry Hills, Newtown/
-// Erskineville and Glebe; the Woolloomooloo Finger Wharf (over water, so the
-// OSM bake drops it); the Anzac Bridge with its cable fans + the Glebe
-// Island silos; the Sydney Fish Market; the Carriageworks/Eveleigh rail
-// sheds; the Sydney University quadrangle; Redfern and Newtown stations and
-// St Stephen's spire.
+// Inner-city landmarks real OSM footprints can't supply: yacht rows along
+// the Woolloomooloo Finger Wharf, the Anzac Bridge with its cable fans + the
+// Glebe Island silos, the Sydney Fish Market (the model's Blackwattle Bay
+// over-carves the real site), the Sydney University quadrangle, Redfern and
+// Newtown stations and St Stephen's spire. The terrace rows and high-street
+// strips these suburbs used to fake now come from the OSM detail extract
+// (see DETAIL_AREAS in geo.js); the bake drops footprints around the kept
+// models (EXCLUDE in scripts/bake-data.mjs).
 //
 // createInnerSuburbs is an "absolute" module like createNorthShore: it is
 // registered at the scene origin and terrain-follows via toLocal() + the
-// shared heightfield. buildings.js keeps the procedural scatter out of the
-// hand-modelled precincts; roads.js cuts major roads in the Anzac Bridge
-// corridor (this model supplies the deck).
+// shared heightfield. roads.js cuts major roads in the Anzac Bridge corridor
+// (this model supplies the deck).
 import * as THREE from 'three';
 import { toLocal } from '../geo.js';
 import { loadHeightfield } from '../heightfield.js';
-import { addWindowEmissive } from '../buildings.js';
 
 function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.02, ...opts });
@@ -24,11 +23,8 @@ const M = {
   sandstone: std(0xC9AE85),
   cream: std(0xEFE6CE, { roughness: 0.7 }),
   brick: std(0x7E5147, { roughness: 0.9 }),
-  brickDark: std(0x6E4A3F, { roughness: 0.9 }),
   roofSlate: std(0x5A5F66, { roughness: 0.85 }),
   roofRed: std(0x9E4A38, { roughness: 0.8 }),
-  shedRoof: std(0x8A8D90, { roughness: 0.8 }),
-  iron: std(0x2E3230, { roughness: 0.7 }),
   concrete: std(0x9BA0A3, { roughness: 0.8 }),
   pylon: std(0xB6B9BD, { roughness: 0.7 }),
   deck: std(0x55585E, { roughness: 0.95 }),
@@ -37,7 +33,6 @@ const M = {
   steel: std(0x9A9A9A, { roughness: 0.5, metalness: 0.5 }),
   timber: std(0x8A7358, { roughness: 0.95 }),
   pile: std(0x5C4F3E, { roughness: 0.95 }),
-  awning: std(0x4A5A50, { roughness: 0.8 }),
   lawn: std(0x6F8A4A, { roughness: 1 }),
   glass: std(0xAEBEC8, { roughness: 0.35, metalness: 0.4 }),
   boatWhite: std(0xF2F0E8, { roughness: 0.5 }),
@@ -45,11 +40,6 @@ const M = {
   jacaranda: std(0x9B7EC8, { roughness: 0.95 }),
   trunk: std(0x6E5A43, { roughness: 0.95 }),
 };
-
-// Painted-terrace palette (cream, stone, rose, sage, blue-grey, brick).
-const TERRACE_TINTS = [0xE8DFC9, 0xC9B8A6, 0xB0857B, 0x9AA48E, 0x8E9BA6, 0xB98F76, 0xD9C9A8];
-// Eclectic high-street palette (Newtown/Crown St parapets).
-const STRIP_TINTS = [0xEFE0C8, 0xB98F76, 0x9E7B66, 0x5F6B5C, 0xD9B9A0, 0x4E4A48, 0xCFC3A6, 0x7E5147];
 
 function box(group, mat, w, h, d, x, y, z, ry = 0) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -72,9 +62,14 @@ function cyl(group, mat, rTop, rBot, h, x, y, z, segs = 10) {
 
 function hipRoof(group, mat, w, d, h, x, y, z, ry = 0) {
   const r = Math.hypot(w, d) / 2;
-  const mesh = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), mat);
+  // The 45° that puts the cone's base corners on the footprint corners is
+  // baked into the geometry: object scale applies BEFORE object rotation,
+  // so scaling a rotated mesh would stretch the roof along the diagonal.
+  const geo = new THREE.ConeGeometry(r, h, 4);
+  geo.rotateY(Math.PI / 4);
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.scale.set(w / (r * Math.SQRT2) * 1.08, 1, d / (r * Math.SQRT2) * 1.08);
-  mesh.rotation.y = Math.PI / 4 + ry;
+  if (ry) mesh.rotation.y = ry;
   mesh.position.set(x, y + h / 2, z);
   mesh.castShadow = true;
   group.add(mesh);
@@ -95,191 +90,6 @@ function strut(group, mat, ax, ay, az, bx, by, bz, r) {
 
 function rotTo(dx, dz) {
   return Math.atan2(-dz, dx);
-}
-
-function mulberry(seed) {
-  let t = seed >>> 0;
-  return () => {
-    t += 0x6d2b79f5;
-    let v = Math.imul(t ^ (t >>> 15), 1 | t);
-    v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
-    return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-// Distance from point to a polyline (used to keep terraces off the strips).
-function distToPolyline(x, z, pts) {
-  let best = Infinity;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, az] = pts[i];
-    const [bx, bz] = pts[i + 1];
-    const vx = bx - ax, vz = bz - az;
-    const t = THREE.MathUtils.clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1);
-    best = Math.min(best, Math.hypot(x - (ax + vx * t), z - (az + vz * t)));
-  }
-  return best;
-}
-
-// ---------------------------------------------------------------------------
-// Victorian terrace rows: instanced bodies + parapets + balcony slabs/rails +
-// chimneys. Each unit sits at its own terrain height, so rows step downhill
-// the way the real ones do.
-// ---------------------------------------------------------------------------
-const UNIT_W = 4.65;
-function buildTerraces(group, hf, zones, bodyMat, avoid, stripLines) {
-  const maxUnits = zones.reduce((s, z) => s + z.rows * 16, 0);
-  const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bodyMat, maxUnits);
-  const parapets = new THREE.InstancedMesh(new THREE.BoxGeometry(UNIT_W, 1.0, 0.45), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), maxUnits);
-  const slabs = new THREE.InstancedMesh(new THREE.BoxGeometry(UNIT_W - 0.35, 0.22, 2.0), M.cream, maxUnits);
-  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(UNIT_W - 0.35, 0.9, 0.12), M.iron, maxUnits);
-  const chimneys = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 1.5, 0.8), M.brick, Math.ceil(maxUnits / 2));
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const one = new THREE.Vector3(1, 1, 1);
-  const up = new THREE.Vector3(0, 1, 0);
-  const col = new THREE.Color();
-  let u = 0;
-  let ch = 0;
-
-  for (const zone of zones) {
-    const rnd = mulberry(zone.seed);
-    const C = toLocal(zone.lat, zone.lon);
-    const centers = [];
-    for (let a = 0; a < zone.rows * 8 && centers.length < zone.rows; a++) {
-      const ang = rnd() * Math.PI * 2;
-      const rad = Math.sqrt(rnd()) * zone.r;
-      const cx = C.x + Math.cos(ang) * rad;
-      const cz = C.z + Math.sin(ang) * rad;
-      if (centers.some(([ox, oz]) => Math.hypot(cx - ox, cz - oz) < 30)) continue;
-      const dir = zone.dir + (rnd() - 0.5) * 0.14;
-      const alongX = Math.cos(dir), alongZ = Math.sin(dir);
-      const n = 7 + Math.floor(rnd() * 9);
-      // reject rows that dip into water or straddle a cliff
-      const half = ((n - 1) / 2) * UNIT_W;
-      const yA = hf.heightAt(cx - alongX * half, cz - alongZ * half);
-      const yB = hf.heightAt(cx + alongX * half, cz + alongZ * half);
-      if (yA < 1.5 || yB < 1.5 || Math.abs(yA - yB) > 14) continue;
-      centers.push([cx, cz]);
-
-      const perpX = -alongZ, perpZ = alongX;
-      const side = rnd() < 0.5 ? -1 : 1;
-      const rowH = 6.3 + rnd() * 1.2;
-      q.setFromAxisAngle(up, rotTo(alongX, alongZ));
-      for (let i = 0; i < n && u < maxUnits; i++) {
-        const ux = cx + alongX * (i - (n - 1) / 2) * UNIT_W;
-        const uz = cz + alongZ * (i - (n - 1) / 2) * UNIT_W;
-        const y = hf.heightAt(ux, uz);
-        if (y < 1.5) continue;
-        if (avoid.some(([ax, az, ar]) => (ux - ax) * (ux - ax) + (uz - az) * (uz - az) < ar * ar)) continue;
-        if (stripLines.some((line) => distToPolyline(ux, uz, line) < 26)) continue;
-        const h = rowH + ((i * 7) % 3) * 0.15;
-        const yTop = y - 0.5 + h;
-        p.set(ux, y - 0.5 + h / 2, uz);
-        s.set(UNIT_W + 0.05, h, 8.4);
-        m.compose(p, q, s);
-        bodies.setMatrixAt(u, m);
-        col.setHex(TERRACE_TINTS[(i * 5 + zone.seed) % TERRACE_TINTS.length]).multiplyScalar(0.92 + rnd() * 0.16);
-        bodies.setColorAt(u, col);
-        // parapet + first-floor balcony on the street side, chimney behind
-        p.set(ux + perpX * side * 4.0, yTop + 0.35, uz + perpZ * side * 4.0);
-        m.compose(p, q, one);
-        parapets.setMatrixAt(u, m);
-        parapets.setColorAt(u, col);
-        p.set(ux + perpX * side * 5.1, y + 3.1, uz + perpZ * side * 5.1);
-        m.compose(p, q, one);
-        slabs.setMatrixAt(u, m);
-        p.set(ux + perpX * side * 6.0, y + 3.65, uz + perpZ * side * 6.0);
-        m.compose(p, q, one);
-        rails.setMatrixAt(u, m);
-        if (i % 2 === 0 && ch < chimneys.count) {
-          p.set(ux - perpX * side * 3.2, yTop + 0.6, uz - perpZ * side * 3.2);
-          m.compose(p, q, one);
-          chimneys.setMatrixAt(ch, m);
-          ch++;
-        }
-        u++;
-      }
-    }
-  }
-
-  for (const inst of [bodies, parapets, slabs, rails]) {
-    inst.count = u;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-  }
-  chimneys.count = ch;
-  chimneys.castShadow = true;
-  group.add(bodies, parapets, slabs, rails, chimneys);
-}
-
-// ---------------------------------------------------------------------------
-// High-street shopfront strip along a polyline: narrow Victorian parapet
-// shopfronts + awnings + warm under-awning light strips (same recipe as the
-// Crows Nest strip, generalised to segments and skinnier shops).
-// ---------------------------------------------------------------------------
-function buildStrip(group, hf, pts, lampMat, seed) {
-  const rnd = mulberry(seed);
-  const specs = [];
-  for (let sIdx = 0; sIdx < pts.length - 1; sIdx++) {
-    const [A, B] = [pts[sIdx], pts[sIdx + 1]];
-    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-    const dirX = (B[0] - A[0]) / len, dirZ = (B[1] - A[1]) / len;
-    const perpX = -dirZ, perpZ = dirX;
-    const ry = rotTo(dirX, dirZ);
-    const slots = Math.floor(len / 5.5);
-    for (let i = 0; i < slots; i++) {
-      for (const side of [-1, 1]) {
-        if (rnd() < 0.1) continue; // laneway gaps
-        const t = (i + 0.5) / slots;
-        const x = A[0] + dirX * len * t + perpX * side * 10.5;
-        const z = A[1] + dirZ * len * t + perpZ * side * 10.5;
-        const y = hf.heightAt(x, z);
-        if (y < 1.5) continue;
-        specs.push({
-          x, z, y, ry, side, perpX, perpZ,
-          h: 6.5 + Math.floor(rnd() * 3) * 1.6,
-          tint: STRIP_TINTS[Math.floor(rnd() * STRIP_TINTS.length)],
-        });
-      }
-    }
-  }
-  const n = specs.length;
-  if (!n) return;
-  const shops = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), n);
-  const awnings = new THREE.InstancedMesh(new THREE.BoxGeometry(5.3, 0.3, 3.2), M.awning, n);
-  const strips = new THREE.InstancedMesh(new THREE.BoxGeometry(4.9, 0.28, 0.5), lampMat, n);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const one = new THREE.Vector3(1, 1, 1);
-  const up = new THREE.Vector3(0, 1, 0);
-  const col = new THREE.Color();
-  specs.forEach((sp, i) => {
-    q.setFromAxisAngle(up, sp.ry);
-    p.set(sp.x, sp.y - 0.6 + sp.h / 2, sp.z);
-    s.set(5.55, sp.h, 11);
-    m.compose(p, q, s);
-    shops.setMatrixAt(i, m);
-    col.setHex(sp.tint).multiplyScalar(0.92 + (i % 5) * 0.035);
-    shops.setColorAt(i, col);
-    const ax = sp.x - sp.perpX * sp.side * 6.9;
-    const az = sp.z - sp.perpZ * sp.side * 6.9;
-    p.set(ax, sp.y + 3.3, az);
-    m.compose(p, q, one);
-    awnings.setMatrixAt(i, m);
-    p.set(ax - sp.perpX * sp.side * 1.4, sp.y + 3.0, az - sp.perpZ * sp.side * 1.4);
-    m.compose(p, q, one);
-    strips.setMatrixAt(i, m);
-  });
-  shops.instanceColor.needsUpdate = true;
-  shops.castShadow = true;
-  shops.receiveShadow = true;
-  awnings.castShadow = true;
-  group.add(shops, awnings, strips);
 }
 
 // ---------------------------------------------------------------------------
@@ -328,56 +138,17 @@ export function createInnerSuburbs() {
   const g = new THREE.Group();
   g.name = 'innerSuburbs';
 
-  const terraceMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 0.8, metalness: 0.05,
-    emissive: 0xffb066, emissiveIntensity: 0,
-  });
-  addWindowEmissive(terraceMat);
-  const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xF5EAD0, emissive: 0xFFD9A0, emissiveIntensity: 0, roughness: 0.5,
-  });
   const redMat = new THREE.MeshStandardMaterial({
     color: 0x3A0F0F, emissive: 0xFF2A20, emissiveIntensity: 0.5, roughness: 0.4,
   });
   g.userData.setNight = (f) => {
     const k = THREE.MathUtils.clamp(f, 0, 1);
-    terraceMat.emissiveIntensity = k * 0.35;
-    lampMat.emissiveIntensity = k * 1.8;
     redMat.emissiveIntensity = 0.5 + k * 2.2;
   };
 
   loadHeightfield().then((hf) => {
-    // --- High streets ------------------------------------------------------
-    const toXZ = (lat, lon) => { const p = toLocal(lat, lon); return [p.x, p.z]; };
-    const kingSt = [
-      toXZ(-33.8925, 151.1878), // City Rd junction
-      toXZ(-33.8963, 151.1793), // Newtown station
-      toXZ(-33.9015, 151.1760), // St Peters end
-    ];
-    const crownSt = [toXZ(-33.8867, 151.2125), toXZ(-33.8905, 151.2115)];
-    const glebePointRd = [toXZ(-33.8837, 151.1922), toXZ(-33.8770, 151.1858)];
-    buildStrip(g, hf, kingSt, lampMat, 11);
-    buildStrip(g, hf, crownSt, lampMat, 12);
-    buildStrip(g, hf, glebePointRd, lampMat, 13);
-
-    // --- Landmark avoid circles (shared by the terrace scatter) -------------
     const uniQ = toLocal(-33.8875, 151.1873);
-    const carr = toLocal(-33.8950, 151.1920);
     const stStephens = toLocal(-33.8967, 151.1747);
-    const avoid = [
-      [uniQ.x, uniQ.z, 140],
-      [carr.x, carr.z, 180],
-      [stStephens.x, stStephens.z, 45],
-    ];
-
-    // --- Terrace rows --------------------------------------------------------
-    // dir = street bearing the rows run along (radians, x-east/z-south frame).
-    buildTerraces(g, hf, [
-      { lat: -33.8935, lon: 151.2015, r: 350, rows: 110, dir: 0.25, seed: 21 }, // Redfern/Darlington
-      { lat: -33.8890, lon: 151.2120, r: 250, rows: 62, dir: 1.45, seed: 22 },  // south Surry Hills
-      { lat: -33.8985, lon: 151.1815, r: 300, rows: 88, dir: 1.08, seed: 23 },  // Newtown/Erskineville
-      { lat: -33.8785, lon: 151.1845, r: 260, rows: 64, dir: -0.67, seed: 24 }, // Glebe
-    ], terraceMat, avoid, [kingSt, crownSt, glebePointRd]);
 
     // --- Woolloomooloo marina -------------------------------------------------
     // The Finger Wharf itself survives the bake as an OSM extrusion (its
@@ -479,31 +250,6 @@ export function createInnerSuburbs() {
       }
     }
 
-    // --- Carriageworks / Eveleigh rail yards ----------------------------------
-    // Long parallel brick sheds beside the rail corridor + the Locomotive
-    // Workshop sheds at the ATP end.
-    {
-      const railDirX = -0.943, railDirZ = 0.334;
-      const ry = rotTo(railDirX, railDirZ);
-      const perpX = -railDirZ, perpZ = railDirX;
-      for (let i = 0; i < 4; i++) {
-        const x = carr.x + perpX * (i - 1.5) * 26;
-        const z = carr.z + perpZ * (i - 1.5) * 26;
-        const y = hf.heightAt(x, z);
-        if (y < 1.5) continue;
-        box(g, M.brickDark, 150, 8, 20, x, y + 3.5, z, ry);
-        box(g, M.shedRoof, 150, 0.6, 8, x, y + 7.9, z, ry).castShadow = false;
-      }
-      const atp = toLocal(-33.8942, 151.1958);
-      for (let i = 0; i < 2; i++) {
-        const x = atp.x + perpX * i * 32;
-        const z = atp.z + perpZ * i * 32;
-        const y = hf.heightAt(x, z);
-        box(g, M.brickDark, 120, 9, 26, x, y + 4, z, ry);
-        box(g, M.shedRoof, 120, 0.6, 10, x, y + 8.8, z, ry).castShadow = false;
-      }
-    }
-
     // --- Sydney University quadrangle -----------------------------------------
     {
       const uni = new THREE.Group();
@@ -537,11 +283,6 @@ export function createInnerSuburbs() {
       uni.position.set(uniQ.x, qy, uniQ.z);
       uni.rotation.y = 0.25;
       g.add(uni);
-      // a few faculty blocks around the quad
-      for (const [dx, dz, w, h, d] of [[150, 40, 46, 14, 22], [120, -90, 38, 18, 24], [-60, 120, 40, 12, 26]]) {
-        const y = hf.heightAt(uniQ.x + dx, uniQ.z + dz);
-        if (y > 1.5) box(g, M.sandstone, w, h, d, uniQ.x + dx, y + h / 2 - 0.5, uniQ.z + dz, 0.25);
-      }
     }
 
     // --- St Stephen's Newtown (spire over the terrace roofs) ------------------

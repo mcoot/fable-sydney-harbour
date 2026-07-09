@@ -71,6 +71,47 @@ export async function build(ctx) {
     flatShading: false,
   });
 
+  // Ground texture: the 48 m grid only carries one colour per vertex, so
+  // close up the ground reads as flat plastic. Layer world-space value
+  // noise in the fragment shader — broad 220 m mottling down to a 9 m
+  // grain — plus a slow hue drift on vegetation (greens wander between
+  // olive and deep green), so paddocks/bush/sand get tonal texture at
+  // every zoom level without any extra geometry or texture fetches.
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <project_vertex>', [
+        '#include <project_vertex>',
+        'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+      ].join('\n'));
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', [
+        '#include <common>',
+        'varying vec3 vWPos;',
+        'float thash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+        'float tnoise(vec2 p){',
+        '  vec2 i = floor(p); vec2 f = fract(p);',
+        '  vec2 u = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(thash(i), thash(i + vec2(1.0, 0.0)), u.x),',
+        '             mix(thash(i + vec2(0.0, 1.0)), thash(i + vec2(1.0, 1.0)), u.x), u.y);',
+        '}',
+      ].join('\n'))
+      .replace('#include <color_fragment>', [
+        '#include <color_fragment>',
+        '{',
+        '  vec2 p = vWPos.xz;',
+        '  float m = (tnoise(p / 220.0) - 0.5) * 0.22',
+        '          + (tnoise(p / 47.0 + 13.7) - 0.5) * 0.18',
+        '          + (tnoise(p / 9.0 + 41.2) - 0.5) * 0.13',
+        '          + (tnoise(p / 2.3 + 87.9) - 0.5) * 0.09;',
+        '  diffuseColor.rgb *= 1.0 + m;',
+        '  float veg = clamp((diffuseColor.g - diffuseColor.r) * 6.0, 0.0, 1.0);',
+        '  float hue = tnoise(p / 130.0 + 7.3) - 0.5;',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.07, 1.0, 0.8), veg * hue * 0.9);',
+        '}',
+      ].join('\n'));
+  };
+
   // Chunked for frustum culling: 6 x 10 chunks over the 768x1280 grid.
   const CX = 6, CZ = 10;
   const cw = Math.floor(w / CX);

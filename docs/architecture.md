@@ -70,7 +70,11 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   touching anchors or edits; slope-hugging models are allow-listed there.
 - `terrain.js` — 60 chunked meshes (frustum culling), vertex-coloured:
   bush on high/steep ground, warm suburb tones on the flats, sand at
-  the waterline, parks painted green via point-in-polygon.
+  the waterline, parks painted green via point-in-polygon. On top of the
+  per-vertex colours an `onBeforeCompile` patch layers world-space value
+  noise in the fragment shader (four octaves, 220 m down to a 2.3 m
+  grain, plus an olive/deep-green hue drift on vegetation) so the ground
+  has tonal texture at every zoom despite the 48 m grid.
 - `water.js` — one large plane at y=0 with a cheap ripple/specular
   shader; the coastline is wherever terrain dips below it.
 - `roads.js` — per-class merged ribbon geometry draped on the terrain;

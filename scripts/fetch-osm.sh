@@ -35,6 +35,7 @@ EPS+=(
 EXTENT="-34.12,150.95,-33.55,151.35"
 GREEN="-33.90,151.17,-33.82,151.245"
 RESERVE="-33.92,151.15,-33.78,151.31"
+RAIL="-33.92,151.15,-33.78,151.31"
 
 valid() { # file — parseable Overpass JSON with elements and no runtime error
   jq -e '(.elements | type == "array") and ((.remark // "") | test("error") | not)' \
@@ -95,6 +96,11 @@ fetch parks.json \
 # sprout houses.
 fetch reserves.json \
   "[out:json][timeout:380];(way[\"leisure\"=\"nature_reserve\"]($RESERVE);relation[\"leisure\"=\"nature_reserve\"]($RESERVE);way[\"boundary\"~\"^(national_park|protected_area)\$\"]($RESERVE);relation[\"boundary\"~\"^(national_park|protected_area)\$\"]($RESERVE);way[\"landuse\"~\"^(cemetery|railway)\$\"]($RESERVE);relation[\"landuse\"~\"^(cemetery|railway)\$\"]($RESERVE););(._;>;);out;"
+
+# Railways (heavy + light rail, tunnels included — the bake needs them for
+# train routing and portal detection) over the detail-area union.
+fetch rail.json \
+  "[out:json][timeout:380];way[\"railway\"~\"^(rail|light_rail)\$\"]($RAIL);(._;>;);out;"
 
 # Detail areas: streets + walking paths/steps (sidewalk/crossing ways are
 # noise at this scale) + building footprints + green space, one file per box.

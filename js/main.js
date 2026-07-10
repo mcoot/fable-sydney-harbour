@@ -54,6 +54,7 @@ const updatables = [water];
 const WORLD_MODULES = [
   './terrain.js',
   './roads.js',
+  './rail.js',
   './buildings.js',
   './landmarks/index.js',
 ];
@@ -203,6 +204,22 @@ window.addEventListener('x-debug', (e) => {
         }
       });
       out.push('tris=' + Math.round(tris));
+    } else if (d.cmd === 'trains') {
+      const rail = scene.getObjectByName('rail');
+      out = rail ? rail.children
+        .filter((c) => c.userData.cars)
+        .map((t) => t.userData.cars.map((car) => [
+          car.visible ? 1 : 0,
+          Math.round(car.position.x), Math.round(car.position.y), Math.round(car.position.z),
+        ])[0]) : 'no rail group';
+    } else if (d.cmd === 'train-set') {
+      const rail = scene.getObjectByName('rail');
+      const c = rail?.userData.controllers?.[d.i];
+      if (c) {
+        c.t = d.frac * c.cycle;
+        c.update(0);
+        out = 'ok';
+      } else out = 'no controller';
     } else if (d.cmd === 'cam') {
       camera.position.set(d.pos[0], d.pos[1], d.pos[2]);
       controls.target.set(d.tgt[0], d.tgt[1], d.tgt[2]);

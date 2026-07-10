@@ -677,6 +677,200 @@ function bakeStreets(details) {
   bakeWays(ways, details.nodes, 'roads_detail.json', 2.5);
 }
 
+// ------------------------------------------------------------------ rail
+
+// Train routes as station via-points (lat, lon). The bake snaps each via to
+// the nearest node of the heavy-rail graph and stitches the shortest path,
+// so routes follow the real track geometry (tunnels included — each baked
+// point carries a tunnel flag so the runtime can hide trains underground).
+const RAIL_ROUTES = [
+  {
+    name: 'northshore', // T1: Chatswood -> Harbour Bridge -> Wynyard
+    vias: [
+      [-33.7969, 151.1803], // Chatswood
+      [-33.8088, 151.1856], // Artarmon
+      [-33.8224, 151.1943], // St Leonards
+      [-33.8331, 151.1912], // Wollstonecraft
+      [-33.8379, 151.1934], // Waverton
+      [-33.8399, 151.2071], // North Sydney
+      [-33.8462, 151.2117], // Milsons Point
+      [-33.8659, 151.2056], // Wynyard (underground)
+    ],
+  },
+  {
+    name: 'innerwest', // T2/T3 corridor: Central -> Newtown -> Stanmore
+    vias: [
+      [-33.8841, 151.2065], // Central
+      [-33.8917, 151.1988], // Redfern
+      [-33.8970, 151.1864], // Macdonaldtown
+      [-33.8965, 151.1795], // Newtown
+      [-33.8938, 151.1642], // Stanmore
+    ],
+  },
+];
+
+function bakeRail() {
+  const { nodes, ways } = loadOsm('rail.json');
+  const isTunnel = (w) => w.tags?.tunnel && w.tags.tunnel !== 'no';
+  // Running lines only — yards/sidings/spurs stay out of both tracks and
+  // the routing graph; crossovers join the graph for connectivity but are
+  // not rendered.
+  const heavy = ways.filter((w) => w.tags?.railway === 'rail' &&
+    (!w.tags.service || w.tags.service === 'crossover'));
+  const light = ways.filter((w) => w.tags?.railway === 'light_rail' && !w.tags?.service);
+
+  // Visible tracks (class 0 heavy, 1 light rail); tunnels don't render.
+  const tracks = [];
+  for (const [set, cls] of [[heavy, 0], [light, 1]]) {
+    for (const w of set) {
+      if (isTunnel(w) || w.tags.service === 'crossover') continue;
+      let pts = wayToLocal(w, nodes);
+      pts = simplify(pts, 2);
+      if (pts.length < 2) continue;
+      tracks.push({ c: cls, p: pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]) });
+    }
+  }
+
+  // Node graph over the heavy-rail running lines (tunnels included).
+  const adj = new Map(); // nodeId -> [{ to, len, tunnel }]
+  function link(a, b, len, tunnel) {
+    if (!adj.has(a)) adj.set(a, []);
+    adj.get(a).push({ to: b, len, tunnel });
+  }
+  for (const w of heavy) {
+    for (let i = 0; i + 1 < w.nodes.length; i++) {
+      const a = nodes.get(w.nodes[i]);
+      const b = nodes.get(w.nodes[i + 1]);
+      if (!a || !b) continue;
+      const pa = toLocal(a.lat, a.lon);
+      const pb = toLocal(b.lat, b.lon);
+      const len = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+      link(w.nodes[i], w.nodes[i + 1], len, isTunnel(w));
+      link(w.nodes[i + 1], w.nodes[i], len, isTunnel(w));
+    }
+  }
+
+  // Parallel running tracks are separate ways that only meet at real-world
+  // crossovers (possibly kilometres away), which makes shortest paths zigzag
+  // wildly to change tracks. Add penalised transfer edges between nodes of
+  // different ways within ~8 m so a route can hop to the adjacent track.
+  {
+    const CELL = 16;
+    const cells = new Map();
+    const local = new Map();
+    for (const id of adj.keys()) {
+      const n = nodes.get(id);
+      const p = toLocal(n.lat, n.lon);
+      local.set(id, p);
+      const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(id);
+    }
+    let transfers = 0;
+    for (const [id, p] of local) {
+      const cx = Math.floor(p.x / CELL);
+      const cz = Math.floor(p.z / CELL);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          for (const other of cells.get(`${cx + ox},${cz + oz}`) || []) {
+            if (other <= id) continue;
+            const q = local.get(other);
+            const d = Math.hypot(p.x - q.x, p.z - q.z);
+            if (d > 8 || d < 0.01) continue;
+            link(id, other, d * 4 + 20, false);
+            link(other, id, d * 4 + 20, false);
+            transfers++;
+          }
+        }
+      }
+    }
+    console.log(`rail graph: ${adj.size} nodes, ${transfers} transfer links`);
+  }
+
+  function nearestNode(lat, lon) {
+    const p = toLocal(lat, lon);
+    let best = null;
+    let bestD = Infinity;
+    for (const id of adj.keys()) {
+      const n = nodes.get(id);
+      const q = toLocal(n.lat, n.lon);
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < bestD) { bestD = d; best = id; }
+    }
+    return best;
+  }
+
+  function shortestPath(from, to) {
+    // Plain Dijkstra (graph is a few thousand nodes; bake-time only).
+    const dist = new Map([[from, 0]]);
+    const prev = new Map();
+    const done = new Set();
+    for (;;) {
+      let u = null;
+      let uD = Infinity;
+      for (const [id, d] of dist) {
+        if (!done.has(id) && d < uD) { uD = d; u = id; }
+      }
+      if (u === null) return null;
+      if (u === to) break;
+      done.add(u);
+      for (const e of adj.get(u) || []) {
+        const nd = uD + e.len;
+        if (nd < (dist.get(e.to) ?? Infinity)) {
+          dist.set(e.to, nd);
+          prev.set(e.to, { id: u, tunnel: e.tunnel });
+        }
+      }
+    }
+    const path = [];
+    for (let id = to; id !== undefined;) {
+      const p = prev.get(id);
+      path.unshift({ id, tunnel: p ? p.tunnel : false });
+      id = p?.id;
+    }
+    return path;
+  }
+
+  const routes = [];
+  for (const route of RAIL_ROUTES) {
+    const snapped = route.vias.map(([lat, lon]) => nearestNode(lat, lon));
+    let chain = [];
+    let ok = true;
+    for (let i = 0; i + 1 < snapped.length; i++) {
+      const leg = shortestPath(snapped[i], snapped[i + 1]);
+      if (!leg) { ok = false; break; }
+      chain = chain.length ? chain.concat(leg.slice(1)) : leg;
+    }
+    if (!ok) {
+      console.log(`rail route ${route.name}: no path — skipped`);
+      continue;
+    }
+    // To local points with tunnel flags; light simplification that keeps
+    // tunnel-flag transitions (portal positions) exact.
+    const raw = chain.map(({ id, tunnel }) => {
+      const n = nodes.get(id);
+      const { x, z } = toLocal(n.lat, n.lon);
+      return { x, z, t: tunnel ? 1 : 0 };
+    });
+    const pts = [];
+    for (let i = 0; i < raw.length;) {
+      let j = i;
+      while (j + 1 < raw.length && raw[j + 1].t === raw[i].t) j++;
+      const run = simplify(raw.slice(i, j + 1).map((p) => [p.x, p.z]), 1.5);
+      for (const [x, z] of run) {
+        pts.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10, raw[i].t]);
+      }
+      i = j + 1;
+    }
+    routes.push({ name: route.name, p: pts });
+    const km = chain.length ? (pts.reduce((s, p, i) => i ? s + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0, 0) / 1000).toFixed(1) : 0;
+    console.log(`rail route ${route.name}: ${pts.length} pts, ${km} km`);
+  }
+
+  fs.writeFileSync(path.join(OUT, 'rail.json'), JSON.stringify({ tracks, routes }));
+  console.log(`rail.json: ${tracks.length} track ways, ${routes.length} routes`);
+}
+
 // ------------------------------------------------------------- buildings
 
 // Landmarks get hand-built models; drop OSM footprints near their anchors
@@ -809,6 +1003,7 @@ await bakeHeightmap(mainland, water, allIslands);
 const details = loadDetails();
 bakeArterials();
 bakeStreets(details);
+bakeRail();
 bakeBuildings(details);
 bakeParks(details);
 console.log('bake complete');

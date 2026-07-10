@@ -51,10 +51,17 @@ Processing:
 4. Roads/buildings/parks → local-metre polylines/polygons, rounded to
    0.1 m.
 
+- `rail.json` (cache) — `railway=rail|light_rail` ways over the detail-area
+  union, tunnels included.
+
 Outputs: `coastline.json` (land/water/island polygons), `heightmap.bin`
 (+ `.json` meta), `roads_detail.json` (classes 0-4 streets, 5 pedestrian
 malls, 6 walking paths), `arterials.json`, `buildings.json`,
-`parks.json`.
+`parks.json`, `rail.json` (visible track ways — class 0 heavy / 1 light
+rail — plus train routes: bake-time Dijkstra over the heavy-rail node
+graph between hand-picked station via-points in `RAIL_ROUTES`, with
+penalised transfer edges joining parallel tracks and a per-point tunnel
+flag; route geometry follows the real tracks).
 
 ## Runtime modules (`js/`)
 
@@ -86,6 +93,18 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   water crossings interpolate between shore heights (bridges); the
   Harbour Bridge and Anzac Bridge corridors are excluded (the landmark
   models supply those decks).
+- `rail.js` — ballast ribbons for the baked tracks (heavy rail brown,
+  light rail paler) and Waratah A-set trains (8 cars, silver double-deck,
+  yellow cab faces, lit window bands at night) patrolling the baked routes
+  end-to-end with terminus dwells. Route/track elevation drapes the
+  terrain, but inside the Harbour Bridge corridor the line is shifted
+  ~16 m east onto the model's deck (the model is anchored on the Bradfield
+  Hwy midline, so the OSM rail alignment falls just off its western edge)
+  and pinned to the deck profile; south of the span it descends at ~4%
+  toward Wynyard and is swallowed by the Observatory Hill terrain right
+  before the mapped tunnel — cars hide on tunnel-flagged segments.
+  Dev hooks: x-debug `trains` (positions) and `train-set` (jump a train
+  to a cycle fraction).
 - `buildings.js` — one merged extrusion mesh for OSM footprints +
   60k-instance box mesh for procedural suburbs (density falls off with
   distance from the CBD; slope/water/bushland excluded); towers over 55 m

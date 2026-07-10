@@ -21,8 +21,32 @@ const PYLON_HEIGHT = 89;          // granite pylon height above water
 const PYLON_END_Y = 89;           // upper chord meets pylon top height at arch ends
 const LOWER_CHORD_END_Y = DECK_Y + 8; // lower chord ties in just above the deck at arch ends
 
-const APPROACH_LENGTH = 250;      // viaduct length beyond each pylon
-const PIER_SPACING = 50;          // approach piers every ~50 m
+const PIER_SPACING = 48;          // approach piers every ~48 m
+
+// Approach viaduct centrelines in bridge-local metres (+x = east of the
+// bridge axis, -z = north, y = deck height). Sampled from the OSM Bradfield
+// Hwy carriageway midlines and the baked terrain: the north approach curves
+// west past Milsons Point toward the Warringah Fwy, the south approach runs
+// straight over The Rocks, and both touch down at the terrain height where
+// roads.js resumes the draped ribbons (see CORRIDORS there — keep in sync).
+// hw = deck half-width (tapers from the full 49 m deck to motorway width).
+const NORTH_APPROACH = [
+  { z: -251.5, x: 0,   y: 49.0, hw: 24.5 },
+  { z: -330,   x: -10, y: 45.5, hw: 24.5 },
+  { z: -400,   x: -22, y: 43.0, hw: 24.5 },
+  { z: -450,   x: -40, y: 41.0, hw: 20 },
+  { z: -490,   x: -58, y: 39.5, hw: 16 },
+  { z: -520,   x: -77, y: 38.8, hw: 13 },
+  { z: -548,   x: -97, y: 38.4, hw: 12 },
+];
+const SOUTH_APPROACH = [
+  { z: 251.5, x: 0,  y: 49.0, hw: 24.5 },
+  { z: 340,   x: 2,  y: 43.0, hw: 24.5 },
+  { z: 420,   x: 2,  y: 37.5, hw: 22 },
+  { z: 490,   x: 0,  y: 32.5, hw: 19 },
+  { z: 540,   x: -3, y: 29.5, hw: 16 },
+  { z: 578,   x: -6, y: 28.2, hw: 14 },
+];
 
 // Upper chord parabola: y(z) = ARCH_TOP_Y - kUpper * z^2
 const K_UPPER = (ARCH_TOP_Y - PYLON_END_Y) / (HALF_SPAN * HALF_SPAN);
@@ -70,6 +94,15 @@ const pierMat = new THREE.MeshStandardMaterial({
   color: 0x7d7568,
   metalness: 0.05,
   roughness: 0.9,
+});
+// Deck-edge night glow, shared by the main span and the approach viaducts
+// (registered with nightMaterials once, in buildNightLights).
+const approachGlowMat = new THREE.MeshStandardMaterial({
+  color: 0xffe9c0,
+  emissive: 0xffcc77,
+  emissiveIntensity: 0,
+  metalness: 0,
+  roughness: 0.7,
 });
 
 const nightMaterials = []; // { mat, baseEmissiveIntensity } faded by setNight
@@ -155,17 +188,17 @@ export function createHarbourBridge() {
   const group = new THREE.Group();
   group.name = 'HarbourBridge';
 
-  // --- Deck (full length, arch span + both approaches) --------------------
-  const deckTotalLength = HALF_SPAN * 2 + APPROACH_LENGTH * 2;
-  const roadGeo = new THREE.BoxGeometry(DECK_WIDTH, 2.2, deckTotalLength);
+  // --- Deck (arch span; the curved approach viaducts supply the rest) -----
+  const spanLength = HALF_SPAN * 2 + 8; // slight overlap into the pylons
+  const roadGeo = new THREE.BoxGeometry(DECK_WIDTH, 2.2, spanLength);
   const road = new THREE.Mesh(roadGeo, roadMat);
   road.position.set(0, DECK_Y - 1.1, 0);
   road.castShadow = true;
   road.receiveShadow = true;
   group.add(road);
 
-  // Side railings along the full deck length.
-  const railGeo = new THREE.BoxGeometry(0.6, 1.6, deckTotalLength);
+  // Side railings along the main span.
+  const railGeo = new THREE.BoxGeometry(0.6, 1.6, spanLength);
   addMesh(group, railGeo, railMat, -DECK_HALF_WIDTH + 0.3, DECK_Y + 0.8, 0);
   addMesh(group, railGeo, railMat, DECK_HALF_WIDTH - 0.3, DECK_Y + 0.8, 0);
 
@@ -221,8 +254,8 @@ export function createHarbourBridge() {
   }
 
   // --- Approach viaducts on both ends --------------------------------------
-  buildApproach(group, -1); // north side, z going more negative
-  buildApproach(group, 1); // south side, z going more positive
+  buildApproach(group, NORTH_APPROACH);
+  buildApproach(group, SOUTH_APPROACH);
 
   // --- Flags at the arch summit --------------------------------------------
   buildFlags(group);
@@ -358,56 +391,105 @@ function buildTaperedBox(baseSize, topSize, height) {
 }
 
 // ---------------------------------------------------------------------------
-// Approach viaducts: deck continues beyond the pylons on piers every ~50 m,
-// stepping down slightly and reaching the ground toward the far end.
+// Approach viaducts: swept deck ribbons following the NORTH/SOUTH_APPROACH
+// centrelines (curving and descending to their touchdown points), with side
+// railings, night glow strips, and piers every ~48 m down to the ground.
 // ---------------------------------------------------------------------------
-function buildApproach(group, sign) {
-  // sign = -1 for north (z more negative), +1 for south (z more positive)
-  const startZ = sign * HALF_SPAN;
-  const endZ = sign * (HALF_SPAN + APPROACH_LENGTH);
-  const pierCount = Math.floor(APPROACH_LENGTH / PIER_SPACING);
 
-  for (let i = 1; i <= pierCount; i++) {
-    const t = i / pierCount; // 0..1 progress along the approach
-    const z = startZ + sign * i * PIER_SPACING;
-    // Deck height steps down gently toward the ground at the far end.
-    const deckYHere = DECK_Y * (1 - 0.55 * t);
-    const pierHeight = Math.max(deckYHere - 1.1, 1);
-    const pierWidth = 4.5 * (1 - 0.3 * t) + 2;
+// Densify a centreline so no segment exceeds maxSeg metres (keeps the curve
+// smooth); linear interpolation of x/y/hw between the authored points.
+function densifyLine(pts, maxSeg) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    const steps = Math.max(1, Math.ceil(d / maxSeg));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      out.push({
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+        hw: a.hw + (b.hw - a.hw) * t,
+      });
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
 
-    for (const px of [-DECK_HALF_WIDTH + 6, DECK_HALF_WIDTH - 6]) {
+// One oriented box between two centreline points, at a lateral offset and
+// vertical offset from the deck surface. Overlap hides joint wedges.
+function addSweptBox(group, a, b, width, height, lateral, vertical, material) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  const len = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1.5;
+  // Horizontal perpendicular for the lateral offset.
+  const hLen = Math.hypot(dx, dz) || 1;
+  const px = -dz / hLen;
+  const pz = dx / hLen;
+  const geo = new THREE.BoxGeometry(width, height, len);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.set(
+    (a.x + b.x) / 2 + px * lateral,
+    (a.y + b.y) / 2 + vertical,
+    (a.z + b.z) / 2 + pz * lateral
+  );
+  const dir = new THREE.Vector3(dx, dy, dz).normalize();
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return mesh;
+}
+
+function buildApproach(group, centreline) {
+  const pts = densifyLine(centreline, 30);
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const hw = (a.hw + b.hw) / 2;
+    // Deck slab (top face at the profile height).
+    addSweptBox(group, a, b, hw * 2, 2.2, 0, -1.1, roadMat);
+    // Railings + night glow strips along both edges.
+    for (const side of [-1, 1]) {
+      addSweptBox(group, a, b, 0.5, 1.4, side * (hw - 0.3), 0.7, railMat);
+      const glow = addSweptBox(group, a, b, 0.3, 0.2, side * (hw - 1.2), 0.15, approachGlowMat);
+      glow.castShadow = false;
+      glow.receiveShadow = false;
+    }
+  }
+
+  // Piers: walk the centreline, one pair every ~PIER_SPACING metres, from
+  // just under the deck down to y=0 (buried on high ground — harmless).
+  let acc = PIER_SPACING * 0.6;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    acc += d;
+    if (acc < PIER_SPACING) continue;
+    acc = 0;
+    const hLen = d || 1;
+    const px = -(b.z - a.z) / hLen;
+    const pz = (b.x - a.x) / hLen;
+    const midX = (a.x + b.x) / 2;
+    const midY = (a.y + b.y) / 2;
+    const midZ = (a.z + b.z) / 2;
+    const hw = (a.hw + b.hw) / 2;
+    const pierHeight = midY - 1.1;
+    if (pierHeight < 3) continue;
+    const pierWidth = 3.5 + pierHeight * 0.03;
+    for (const side of [-1, 1]) {
       const geo = new THREE.BoxGeometry(pierWidth, pierHeight, pierWidth);
       const mesh = new THREE.Mesh(geo, pierMat);
-      mesh.position.set(px, pierHeight / 2, z);
+      mesh.position.set(midX + px * side * (hw - 5), pierHeight / 2, midZ + pz * side * (hw - 5));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
-    }
-
-    // A short deck segment above this pier bay, tying to the next.
-    const segLength = PIER_SPACING * 1.05;
-    const prevT = (i - 1) / pierCount;
-    const prevDeckY = DECK_Y * (1 - 0.55 * prevT);
-    const midY = (deckYHere + prevDeckY) / 2;
-    const midZ = z - (sign * PIER_SPACING) / 2;
-
-    const segGeo = new THREE.BoxGeometry(DECK_WIDTH, 2.2, segLength);
-    const segMesh = new THREE.Mesh(segGeo, roadMat);
-    segMesh.position.set(0, midY - 1.1, midZ);
-    // slight tilt to follow the step-down
-    segMesh.rotation.x = Math.atan2(sign * (deckYHere - prevDeckY), segLength);
-    segMesh.castShadow = true;
-    segMesh.receiveShadow = true;
-    group.add(segMesh);
-
-    const railGeo = new THREE.BoxGeometry(0.5, 1.4, segLength);
-    for (const rx of [-DECK_HALF_WIDTH + 0.3, DECK_HALF_WIDTH - 0.3]) {
-      const rMesh = new THREE.Mesh(railGeo, railMat);
-      rMesh.position.set(rx, midY + 0.7, midZ);
-      rMesh.rotation.x = segMesh.rotation.x;
-      rMesh.castShadow = true;
-      rMesh.receiveShadow = true;
-      group.add(rMesh);
     }
   }
 }
@@ -484,22 +566,15 @@ function buildNightLights(group) {
   group.add(bulbs);
   nightMaterials.push({ mat: bulbMat, base: 1.4 });
 
-  // Deck lighting glow: thin emissive strips along the deck edges.
-  const glowMat = new THREE.MeshStandardMaterial({
-    color: 0xffe9c0,
-    emissive: 0xffcc77,
-    emissiveIntensity: 0,
-    metalness: 0,
-    roughness: 0.7,
-  });
-  const deckTotalLength = HALF_SPAN * 2 + APPROACH_LENGTH * 2;
-  const glowGeo = new THREE.BoxGeometry(0.3, 0.2, deckTotalLength);
+  // Deck lighting glow: thin emissive strips along the main-span deck edges
+  // (the approach viaducts add their own segments using the same material).
+  const glowGeo = new THREE.BoxGeometry(0.3, 0.2, HALF_SPAN * 2);
   for (const gx of [-DECK_HALF_WIDTH + 1.2, DECK_HALF_WIDTH - 1.2]) {
-    const glow = new THREE.Mesh(glowGeo, glowMat);
+    const glow = new THREE.Mesh(glowGeo, approachGlowMat);
     glow.position.set(gx, DECK_Y + 0.15, 0);
     glow.castShadow = false;
     glow.receiveShadow = false;
     group.add(glow);
   }
-  nightMaterials.push({ mat: glowMat, base: 0.9 });
+  nightMaterials.push({ mat: approachGlowMat, base: 0.9 });
 }

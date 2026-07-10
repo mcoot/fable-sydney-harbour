@@ -15,11 +15,14 @@ const MAX_SEG = 70; // subdivide long segments to follow terrain
 // approaches, so motorway/primary ways there would duplicate it (a fat
 // ribbon lerping shore-to-shore). Harbour Bridge: heading ~27.5 deg east of
 // north, matching the OSM Bradfield Highway crossing and the bridge model in
-// landmarks/index.js. Anzac Bridge: axis Pyrmont -> Glebe Island, matching
-// the cable-stayed model in landmarks/innersuburbs.js.
+// landmarks/index.js; the rect covers the curved approach viaducts too
+// (NORTH/SOUTH_APPROACH in landmarks/bridge.js — keep in sync: the viaducts
+// touch down right where ribbons resume outside the rect). Anzac Bridge:
+// axis Pyrmont -> Glebe Island, matching the cable-stayed model in
+// landmarks/innersuburbs.js.
 const HB_HEADING = (27.5 * Math.PI) / 180;
 const CORRIDORS = [
-  { cx: 0, cz: 5, ax: Math.sin(HB_HEADING), az: -Math.cos(HB_HEADING), halfLen: 530, halfWidth: 60 },
+  { cx: 0, cz: 5, ax: Math.sin(HB_HEADING), az: -Math.cos(HB_HEADING), halfLen: 530, halfWidth: 70 },
   { cx: -2373, cz: 1858, ax: -0.9522, az: -0.3057, halfLen: 500, halfWidth: 42 },
 ];
 function inBridgeCorridor([x, z]) {
@@ -49,7 +52,21 @@ function buildRibbons(roads, hf, color, opacity = 1) {
       if (cut) {
         if (cur.length >= 2) segments.push(cur);
         cur = [];
-      } else cur.push(p);
+        continue;
+      }
+      // The bridge walkway/cycleway ways cross the water as one land-to-land
+      // segment, so no *point* is over water — sever any segment whose
+      // midpoint is over water inside a corridor (the deck model owns it).
+      if (cur.length) {
+        const q = cur[cur.length - 1];
+        const mx = (p[0] + q[0]) / 2;
+        const mz = (p[1] + q[1]) / 2;
+        if (inBridgeCorridor([mx, mz]) && hf.heightAt(mx, mz) <= 0) {
+          if (cur.length >= 2) segments.push(cur);
+          cur = [];
+        }
+      }
+      cur.push(p);
     }
     if (cur.length >= 2) segments.push(cur);
 

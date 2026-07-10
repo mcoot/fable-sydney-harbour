@@ -30,6 +30,12 @@ export const TERRAIN_EDITS = [
   // pad so the beach, kiosk and picnic lawn have ground to sit on (kept
   // tight so the Fairy Bower cove itself stays water).
   { name: 'shellyBeach', lat: -33.80040, lon: 151.29710, rot: 40, hw: 44, hd: 32, y: 1.8, blend: 32, fill: true },
+  // Pond beds for the hand-placed park water features (js/nature.js): the
+  // 48 m DEM slopes several metres across each pond, which would bury or
+  // float the water disc. One shallow level pad per pond.
+  { name: 'botanicPond', lat: -33.86420, lon: 151.21660, rot: 0, hw: 50, hd: 34, y: 11.5, blend: 40 },
+  { name: 'victoriaParkLake', lat: -33.88690, lon: 151.19130, rot: 0, hw: 42, hd: 30, y: 32, blend: 35 },
+  { name: 'busbysPond', lat: -33.89950, lon: 151.23200, rot: 0, hw: 36, hd: 56, y: 36.5, blend: 40 },
 ];
 
 // Flatten the Int16 height grid in place. Shared by the runtime heightfield

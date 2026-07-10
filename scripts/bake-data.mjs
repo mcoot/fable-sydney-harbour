@@ -963,26 +963,56 @@ function bakeReserves() {
 }
 
 function bakeParks(details) {
-  const base = loadOsm('parks.json');
+  const raw = JSON.parse(fs.readFileSync(path.join(CACHE, 'parks.json'), 'utf8'));
+  const baseNodes = new Map();
+  const baseWays = [];
+  const baseWaysById = new Map();
+  const rels = [];
+  for (const el of raw.elements) {
+    if (el.type === 'node') baseNodes.set(el.id, el);
+    else if (el.type === 'way') { baseWays.push(el); baseWaysById.set(el.id, el); }
+    else if (el.type === 'relation') rels.push(el);
+  }
+
   const isPark = (w) => /^(park|garden|pitch|golf_course)$/.test(w.tags?.leisure) ||
     /^(grass|recreation_ground)$/.test(w.tags?.landuse);
   const detailParks = details.ways.filter(isPark);
   const seen = new Set(detailParks.map((w) => w.id));
-  const ways = [...detailParks, ...base.ways.filter((w) => !seen.has(w.id))];
-  const nodes = new Map([...base.nodes, ...details.nodes]);
+  const nodes = new Map([...baseNodes, ...details.nodes]);
   const out = [];
-  for (const w of ways) {
-    let pts = wayToLocal(w, nodes);
-    if (pts.length < 4) continue;
+
+  function add(pts) {
+    if (pts.length < 4) return;
     pts = simplify(pts, 4);
     pts = pts.slice(0, -1);
     if (pts.length >= 3) out.push(pts.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]));
   }
+
+  // Multipolygon relations (Botanic Garden, the Domain, Centennial Park...):
+  // assemble outer rings; their member ways are untagged, so mark them seen.
+  for (const rel of rels) {
+    const outers = (rel.members || [])
+      .filter((m) => m.type === 'way' && m.role !== 'inner')
+      .map((m) => baseWaysById.get(m.ref))
+      .filter(Boolean);
+    for (const w of outers) seen.add(w.id);
+    for (const ring of assembleRings(outers, nodes)) {
+      const pts = ring.map((id) => nodes.get(id)).filter(Boolean).map((n) => {
+        const { x, z } = toLocal(n.lat, n.lon);
+        return [x, z];
+      });
+      add(pts);
+    }
+  }
+
+  const ways = [...detailParks, ...baseWays.filter((w) => isPark(w) && !seen.has(w.id))];
+  for (const w of ways) add(wayToLocal(w, nodes));
+
   fs.writeFileSync(
     path.join(OUT, 'parks.json'),
     JSON.stringify({ parks: out, reserves: bakeReserves() })
   );
-  console.log(`parks.json: ${out.length} polygons`);
+  console.log(`parks.json: ${out.length} polygons (${rels.length} relations)`);
 }
 
 // ------------------------------------------------------------------ main

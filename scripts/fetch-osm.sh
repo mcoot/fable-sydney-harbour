@@ -88,8 +88,10 @@ fetch islands.json \
 fetch arterials.json \
   "[out:json][timeout:380];way[\"highway\"~\"^(motorway|trunk|primary)(_link)?\$\"]($EXTENT);(._;>;);out;"
 
+# Relations matter here: the Royal Botanic Garden, the Domain and
+# Centennial Park are multipolygon relations, not plain ways.
 fetch parks.json \
-  "[out:json][timeout:380];(way[\"leisure\"~\"^(park|garden|pitch|golf_course)\$\"]($GREEN);way[\"landuse\"~\"^(grass|recreation_ground)\$\"]($GREEN););(._;>;);out;"
+  "[out:json][timeout:380];(way[\"leisure\"~\"^(park|garden|pitch|golf_course)\$\"]($GREEN);relation[\"leisure\"~\"^(park|garden|pitch|golf_course)\$\"]($GREEN);way[\"landuse\"~\"^(grass|recreation_ground)\$\"]($GREEN););(._;>;);out;"
 
 # No-build overlay for the gap-fill scatter: bush reserves/national park,
 # cemeteries and rail corridors are barely mapped as buildings but must not

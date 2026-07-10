@@ -56,6 +56,7 @@ const WORLD_MODULES = [
   './roads.js',
   './rail.js',
   './buildings.js',
+  './nature.js',
   './landmarks/index.js',
 ];
 

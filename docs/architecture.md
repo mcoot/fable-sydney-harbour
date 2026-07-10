@@ -32,7 +32,9 @@ the terrarium tiles are cached alongside them by the bake itself:
   inner suburbs). Areas overlap; the bake dedupes by way id. Footprints
   near custom landmark models are excluded (see `EXCLUDE`).
 - `parks.json` — parks/green space for the inner focus box (merged with
-  the detail areas' green space at bake time).
+  the detail areas' green space at bake time). Multipolygon relations are
+  assembled too — the Royal Botanic Garden, the Domain and Centennial
+  Park are relations, not ways.
 - Terrarium elevation PNGs (AWS `elevation-tiles-prod`, z12), decoded
   with pngjs.
 
@@ -75,8 +77,9 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   `terrainedits.js`: hand-authored flatten pads (rotated rects + smooth
   blend aprons) fixing DEM artefacts at landmark sites — Bennelong Point
   (the Opera House was baked in as a 23 m hill), the St Patrick's terrace,
-  the Corso, and Shelly Beach (whose sand is water cells in the bake;
-  `fill: true` edits may raise water to land inside their core).
+  the Corso, Shelly Beach (whose sand is water cells in the bake;
+  `fill: true` edits may raise water to land inside their core), and level
+  pond beds under the nature.js park water features.
   `scripts/validate-terrain.mjs` applies the same edits and cross-checks
   every placed landmark's ground-y against the (edited) grid — run it after
   touching anchors or edits; slope-hugging models are allow-listed there.
@@ -112,6 +115,13 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   `onBeforeCompile` shader patch (`addWindowEmissive`): a world-space
   4 m-bay/3.5 m-storey pane grid on wall-ish faces darkens facades toward
   glass by day and carries the hashed ~40% emissive window mix at night.
+- `nature.js` — instanced trees (one trunk + one canopy InstancedMesh,
+  ~25k instances) scattered deterministically over the park polygons:
+  per-polygon hashed PRNG, rejection sampling, one tree per ~650 m²,
+  skipping water and the landmark clearances. Plus hand-placed water
+  features: the Archibald Fountain and the Botanic Gardens / Lake
+  Northam / Busbys Pond discs (irregular n-gons over terrainedits.js
+  pond pads).
 - `lighting.js` — `DayCycle`: keyframed sky/sun/ambient colour stops,
   gradient sky dome, sun/moon/hemisphere lights, fog; `nightFactor`
   drives all night lighting.
@@ -170,5 +180,5 @@ that can't touch page globals.
 - Terrain cells are ~48 m — small bays/inlets are chunky close-up.
 - Suburb buildings are procedural boxes outside the detail-area boxes.
 - Ferry wakes/routes are stylised; routes are hand-picked waypoints.
-- No broad vegetation meshes; bushland is a terrain colour (the only
-  modelled trees are landmark accents, e.g. the Manly Norfolk pines).
+- Parks carry instanced trees (nature.js), but broad bushland is still a
+  terrain colour — no vegetation meshes outside the mapped green space.

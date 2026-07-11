@@ -82,6 +82,9 @@ export const LANDMARK_CLEARANCES = [
   { lat: -33.83800, lon: 151.19360, r: 25 },  // Waverton station
   { lat: -33.83300, lon: 151.19120, r: 25 },  // Wollstonecraft station
   { lat: -33.80880, lon: 151.18560, r: 25 },  // Artarmon station
+  // city extras (landmarks/city.js)
+  { lat: -33.87120, lon: 151.21330, r: 70 },  // St Mary's Cathedral
+  { lat: -33.89165, lon: 151.22465, r: 130 }, // SCG (oval + stand ring)
   // inner suburbs (landmarks/innersuburbs.js)
   { lat: -33.88750, lon: 151.18730, r: 95 },  // Sydney Uni quadrangle
   { lat: -33.89670, lon: 151.17470, r: 35 },  // St Stephen's Newtown

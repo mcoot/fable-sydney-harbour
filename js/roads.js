@@ -24,6 +24,9 @@ const HB_HEADING = (27.5 * Math.PI) / 180;
 const CORRIDORS = [
   { cx: 0, cz: 5, ax: Math.sin(HB_HEADING), az: -Math.cos(HB_HEADING), halfLen: 530, halfWidth: 70 },
   { cx: -2373, cz: 1858, ax: -0.9522, az: -0.3057, halfLen: 500, halfWidth: 42 },
+  // Pyrmont Bridge (landmarks/city.js): the mapped footbridge across Cockle
+  // Bay would shadow the swing-bridge model.
+  { cx: -943, cz: 2013, ax: 0.9715, az: 0.2371, halfLen: 150, halfWidth: 55 },
 ];
 function inBridgeCorridor([x, z]) {
   for (const c of CORRIDORS) {
@@ -39,6 +42,7 @@ function inBridgeCorridor([x, z]) {
 function buildRibbons(roads, hf, color, opacity = 1) {
   const verts = [];
   const idx = [];
+  const piers = []; // [x, deckY, z] under long water crossings
   const a = new THREE.Vector2();
 
   for (const rawRoad of roads) {
@@ -93,7 +97,9 @@ function buildRibbons(roads, hf, color, opacity = 1) {
     if (pts.length < 2) return;
 
     // Elevation profile. Water crossings (bridges) interpolate linearly
-    // between the shore heights instead of dropping to sea level.
+    // between the shore heights; long crossings get a gentle navigation
+    // arch and piers so Gladesville/Iron Cove/the Spit read as bridges
+    // rather than causeways floating on the water.
     const ys = pts.map(([x, z]) => hf.heightAt(x, z));
     for (let i = 0; i < ys.length; i++) {
       if (ys[i] > 0) continue;
@@ -103,9 +109,27 @@ function buildRibbons(roads, hf, color, opacity = 1) {
       while (b0 < ys.length && ys[b0] <= 0) b0++;
       const ya = a0 >= 0 ? ys[a0] : 4;
       const yb = b0 < ys.length ? ys[b0] : 4;
+      const ka = Math.max(a0, 0);
+      const kb = Math.min(b0, ys.length - 1);
+      const span = Math.hypot(pts[kb][0] - pts[ka][0], pts[kb][1] - pts[ka][1]);
+      const arch = span >= 150 && road.c <= 2 ? Math.min(16, span * 0.05) : 0;
       for (let k = Math.max(a0 + 1, 0); k < Math.min(b0, ys.length); k++) {
         const t = (k - a0) / (b0 - a0);
-        ys[k] = Math.max(3, ya + (yb - ya) * t);
+        ys[k] = Math.max(3, ya + (yb - ya) * t + arch * Math.sin(t * Math.PI));
+      }
+      // piers every ~64 m, leaving the middle open as a shipping channel
+      // on the longest spans; the landmark-bridge corridors are excluded
+      if (span >= 80 && road.c <= 4) {
+        let since = 0;
+        for (let k = Math.max(a0 + 1, 1); k < Math.min(b0, ys.length); k++) {
+          since += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+          if (since < 64) continue;
+          since = 0;
+          const t = (k - a0) / (b0 - a0);
+          if (span > 220 && t > 0.36 && t < 0.64) continue;
+          if (inBridgeCorridor(pts[k])) continue;
+          piers.push([pts[k][0], ys[k], pts[k][1]]);
+        }
       }
       i = b0;
     }
@@ -145,7 +169,24 @@ function buildRibbons(roads, hf, color, opacity = 1) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
-  return mesh;
+  if (!piers.length) return mesh;
+
+  const out = new THREE.Group();
+  out.add(mesh);
+  const pierGeo = new THREE.CylinderGeometry(1.5, 2.0, 1, 8);
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x8d9094, roughness: 0.9 });
+  const inst = new THREE.InstancedMesh(pierGeo, pierMat, piers.length);
+  const m4 = new THREE.Matrix4();
+  for (let i = 0; i < piers.length; i++) {
+    const [x, deckY, z] = piers[i];
+    const h = deckY + 3; // waterline-ish (-3) up to the deck
+    m4.makeScale(1, h, 1);
+    m4.setPosition(x, deckY - h / 2, z);
+    inst.setMatrixAt(i, m4);
+  }
+  inst.castShadow = true;
+  out.add(inst);
+  return out;
 }
 
 export async function build(ctx) {

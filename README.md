@@ -30,10 +30,16 @@ python3 scripts/serve.py 8873   # dev server (disables caching)
   (never in the water).
 - **Landmark models** — Harbour Bridge, Opera House, Sydney Tower,
   Luna Park (animated ferris wheel), Blues Point Tower, Crown Sydney +
-  International Towers at Barangaroo, and animated harbour ferries on
-  the Manly and Parramatta River runs.
+  International Towers at Barangaroo, the Circular Quay ferry wharves,
+  Central Station's clock tower, St Mary's Cathedral, the Pyrmont
+  Bridge swing span, the SCG light towers, the White Bay Power Station
+  chimneys, the Cockatoo Island cranes — and animated harbour ferries
+  on the Manly and Parramatta River runs.
 - **Day/night cycle** — draggable time-of-day, animated sun, gradient
   sky dome, dusk/dawn colour ramps, and per-window night lighting.
+- **A few easter eggs** — keep an eye on the water near Manly, scan the
+  ocean off North Head in whale season, and try dragging the clock to
+  midnight over the bridge. 🎆
 
 ## Controls
 

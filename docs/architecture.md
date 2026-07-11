@@ -93,9 +93,13 @@ taking the scene down. Each module exports `build(ctx)` and may attach
 - `water.js` — one large plane at y=0 with a cheap ripple/specular
   shader; the coastline is wherever terrain dips below it.
 - `roads.js` — per-class merged ribbon geometry draped on the terrain;
-  water crossings interpolate between shore heights (bridges); the
-  Harbour Bridge and Anzac Bridge corridors are excluded (the landmark
-  models supply those decks).
+  water crossings interpolate between shore heights (bridges); long
+  crossings (≥150 m, classes 0-2) get a gentle navigation arch, and
+  crossings ≥80 m grow instanced piers every ~64 m (middle third left
+  open as a shipping channel on spans over 220 m) so Gladesville, Iron
+  Cove and the Spit read as bridges rather than causeways. The Harbour
+  Bridge, Anzac Bridge and Pyrmont Bridge corridors are excluded (the
+  landmark models supply those decks).
 - `rail.js` — ballast ribbons for the baked tracks (heavy rail brown,
   light rail paler) and Waratah A-set trains (8 cars, silver double-deck,
   yellow cab faces, lit window bands at night) patrolling the baked routes
@@ -138,9 +142,13 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   patrol flags), the Norfolk pine rows, Fairy Bower (walkway + rock
   pool probed to the model's waterline), Shelly Beach (kiosk, palms,
   kayaks on its terrain-edit sand pad), the Quarantine Station, the
-  North Head lookout — and `shellyShark`, an animated easter egg doing
-  laps of the Fairy Bower cove with a breach every ~26 s (its lap radius
-  self-shrinks until the loop is fully in water). Anchors are matched to
+  North Head lookout — and two animated easter eggs: `shellyShark`,
+  doing laps of the Fairy Bower cove with a breach every ~26 s (its lap
+  radius self-shrinks until the loop is fully in water), and
+  `northHeadWhale`, a humpback cruising a wide loop off the Heads with
+  a spout every ~13 s and a full breach every ~61 s (it picks the first
+  of three candidate loop centres whose circle is all ocean in the
+  model). Anchors are matched to
   the baked heightmap's coastline, which is coarser than reality (e.g.
   South Head's tip). The Opera House shells are gothic-arch (two-arc,
   creased-ridge) vaults swept along a ridge that peaks at the mouth and
@@ -167,13 +175,41 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   water-crossing segments in `arterials.json` (heading WNW — Glebe Island
   is north of the Pyrmont end); keep them and the roads.js corridor in
   sync with that data, not with eyeballed lat/lons.
+  `landmarks/city.js` is an absolute module for the remaining city
+  icons: the five Circular Quay ferry wharves (jetty + gabled green
+  canopy + pontoon, roots probed to the model's shoreline, lined up with
+  the ferries.js dock points) and their promenade apron, the Central
+  Station clock tower (clock faces glow via setNight), St Mary's
+  Cathedral (nave/transepts/twin south spires; the bake drops its OSM
+  footprint via LANDMARK_CLEARANCES), the Pyrmont Bridge swing span
+  (roads.js cuts the mapped footbridge in its corridor), the SCG (oval,
+  stand ring and six light towers, lit at night; its clearance also
+  drops the OSM stand ring and keeps nature.js trees off the field),
+  the White Bay Power Station chimneys and the Cockatoo Island cranes
+  + slipway.
+  `landmarks/fireworks.js` is the midnight easter egg: drag the time
+  slider into 23:50–00:15 and the Harbour Bridge runs its NYE show —
+  shell bursts above the arch and the golden waterfall off the deck,
+  two additive THREE.Points clouds (fade baked into vertex colours,
+  black = invisible; `frustumCulled = false` since the cloud moves
+  every frame). The whole-show fade is driven by `dayCycle.hour`, which
+  landmarks/index.js passes to every landmark's `update(dt, dayCycle)`;
+  index.js also try/catches each update so one broken landmark can't
+  stall the rest.
 
 ## Debug bridge
 
 `main.js` listens for `x-debug` CustomEvents (`landmarks`, `scene`,
-`cam`, `hour`, `pick`) and writes JSON to a hidden `#debug-out` node —
-usable from isolated-world tooling (browser extensions/preview drivers)
-that can't touch page globals.
+`cam`, `hour`, `pick`, `fw`) and writes JSON to a hidden `#debug-out`
+node — usable from isolated-world tooling (browser extensions/preview
+drivers) that can't touch page globals. `fw` reports fireworks/frame
+state and accepts `{pump: N}` to fast-forward the landmark animations
+N×1/30 s through the real update path — preview drivers' rAF only
+fires while a frame is actually painted, so time-driven animation
+barely advances between tool calls and can't be verified with
+wait-then-screenshot alone. The frame loop drives updates by walking
+`scene.children` for `userData.update` hooks each frame (no
+registration list to fall out of sync).
 
 ## Known simplifications
 

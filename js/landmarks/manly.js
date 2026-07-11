@@ -2,8 +2,9 @@
 // the Corso paving (its shopfronts are real OSM footprints), the surf clubs
 // and Norfolk pine rows along the beaches, Fairy Bower (walkway + rock
 // pool), Shelly Beach (kiosk, palms, kayaks), the Quarantine Station, the
-// North Head lookout — and a resident shark doing slow laps of the Fairy
-// Bower cove (say hi).
+// North Head lookout — and two residents: a shark doing slow laps of the
+// Fairy Bower cove, and a migrating humpback cruising off the Heads
+// (say hi to both).
 //
 // createManlyWharf / createStPatricks follow the standard placed-landmark
 // contract. createManlyExtras is an "absolute" module like ferries.js: it is
@@ -439,6 +440,117 @@ function buildShark(group, hf) {
   return s;
 }
 
+// ---------------------------------------------------------------------------
+// The North Head humpback 🐋 — winter is whale season on the east coast, and
+// one of the migrating locals cruises a wide loop off the Heads: mostly a
+// dark back and dorsal hump, a spout when it surfaces, and every minute or
+// so a full breach. Easter egg: like the shark, you have to spot it.
+// ---------------------------------------------------------------------------
+function buildWhale(group, hf) {
+  const whaleGrey = std(0x3E4C58, { roughness: 0.6 });
+  const whaleWhite = std(0xDCE5E8, { roughness: 0.6 });
+
+  const w = new THREE.Group();
+  w.name = 'northHeadWhale';
+  w.scale.setScalar(3.4); // ~16 m — humpback-sized
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 9), whaleGrey);
+  body.scale.set(1.0, 0.78, 2.4);
+  body.castShadow = true;
+  w.add(body);
+  const throat = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 9), whaleWhite);
+  throat.scale.set(0.9, 0.62, 2.15);
+  throat.position.y = -0.34; // keep the surfacing back dark, belly white
+  w.add(throat);
+  // dorsal hump + knobbly rostrum
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), whaleGrey);
+  hump.scale.set(0.7, 0.8, 1.2);
+  hump.position.set(0, 0.72, 0.55);
+  w.add(hump);
+  // long white pectorals — the humpback signature
+  for (const side of [-1, 1]) {
+    const pec = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.09, 0.5), whaleWhite);
+    pec.position.set(side * 1.55, -0.25, -0.55);
+    pec.rotation.z = side * 0.35;
+    pec.rotation.y = side * -0.4;
+    pec.castShadow = true;
+    w.add(pec);
+  }
+  // tail stock + flukes
+  const stock = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, 1.4, 8), whaleGrey);
+  stock.rotation.x = Math.PI / 2;
+  stock.position.set(0, 0.1, 2.7);
+  w.add(stock);
+  for (const side of [-1, 1]) {
+    const fluke = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.75), whaleGrey);
+    fluke.position.set(side * 0.8, 0.15, 3.35);
+    fluke.rotation.y = side * 0.45;
+    fluke.castShadow = true;
+    w.add(fluke);
+  }
+  // spout: translucent cone, puffed on surfacing
+  const spoutMat = new THREE.MeshBasicMaterial({
+    color: 0xEAF4F6, transparent: true, opacity: 0, depthWrite: false,
+  });
+  const spout = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.6, 8), spoutMat);
+  spout.position.set(0, 1.1, -0.9);
+  w.add(spout);
+
+  // Cruise loop off the Heads: pick the first centre whose circle is all
+  // ocean in the model (the baked coastline is coarse out here).
+  const candidates = [[-33.8260, 151.3060], [-33.8300, 151.3120], [-33.8210, 151.3150]];
+  let C = toLocal(candidates[0][0], candidates[0][1]);
+  let radius = 260;
+  const allWater = (c, r) => {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      if (hf.heightAt(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r) > -1) return false;
+    }
+    return true;
+  };
+  outer: for (const [la, lo] of candidates) {
+    const c = toLocal(la, lo);
+    for (let r = 260; r >= 120; r -= 35) {
+      if (allWater(c, r)) { C = c; radius = r; break outer; }
+    }
+  }
+
+  let t = Math.random() * 40;
+  const SURFACE_PERIOD = 13, SPOUT_LEN = 2.2;
+  const BREACH_PERIOD = 61, BREACH_LEN = 2.6;
+  w.userData.swim = (dt) => {
+    t += dt;
+    const ang = t * 0.045; // ~2.3 min per lap, unhurried
+    w.position.set(C.x + Math.cos(ang) * radius, -2.6, C.z + Math.sin(ang) * radius);
+    const vx = -Math.sin(ang), vz = Math.cos(ang);
+    w.rotation.set(0, Math.atan2(-vx, -vz), 0);
+
+    const bPhase = t % BREACH_PERIOD;
+    if (bPhase < BREACH_LEN) {
+      // full breach: launch nose-first, twist, crash back
+      const p = bPhase / BREACH_LEN;
+      w.position.y = -2.6 + Math.sin(p * Math.PI) * 9;
+      w.rotation.x = -Math.sin(p * Math.PI) * 1.1;
+      w.rotation.z = p * 1.4;
+      spoutMat.opacity = 0;
+      return;
+    }
+    // regular surfacing with a spout
+    const sPhase = t % SURFACE_PERIOD;
+    if (sPhase < SPOUT_LEN) {
+      const p = sPhase / SPOUT_LEN;
+      w.position.y = -2.6 + Math.sin(p * Math.PI) * 1.9;
+      spoutMat.opacity = Math.sin(p * Math.PI) * 0.75;
+      spout.scale.setScalar(0.6 + p * 1.5);
+    } else {
+      spoutMat.opacity = 0;
+      w.position.y = -2.6 + Math.sin(t * 0.7) * 0.3;
+    }
+  };
+  group.add(w);
+  return w;
+}
+
 export function createManlyExtras() {
   const g = new THREE.Group();
   g.name = 'manlyExtras';
@@ -458,6 +570,8 @@ export function createManlyExtras() {
     buildShellyBeach(g, hf);
     const shark = buildShark(g, hf);
     swimmers.push(shark.userData.swim);
+    const whale = buildWhale(g, hf);
+    swimmers.push(whale.userData.swim);
 
     // --- Norfolk pines along Manly Beach (the Steyne) --------------------
     const beachSpots = [];

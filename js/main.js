@@ -49,7 +49,6 @@ scene.add(water);
 // Each module exports build(ctx) -> Object3D | Object3D[] | null and is
 // loaded independently, so a missing/broken module never takes the app down.
 const ctx = { scene, renderer, dayCycle, THREE, toLocal };
-const updatables = [water];
 
 const WORLD_MODULES = [
   './terrain.js',
@@ -65,10 +64,7 @@ for (const path of WORLD_MODULES) {
     .then(async (m) => {
       const built = await m.build(ctx);
       const objs = Array.isArray(built) ? built : built ? [built] : [];
-      for (const o of objs) {
-        scene.add(o);
-        if (o.userData.update) updatables.push(o);
-      }
+      for (const o of objs) scene.add(o);
     })
     .catch((err) => console.warn(`[world] ${path} not loaded:`, err.message));
 }
@@ -107,6 +103,12 @@ const POIS = [
   { name: 'Harbour Bridge', lat: -33.8523, lon: 151.2108, dist: 1400 },
   { name: 'Opera House', lat: -33.8568, lon: 151.2153, dist: 900 },
   { name: 'Sydney CBD', lat: -33.8705, lon: 151.2093, dist: 2600 },
+  { name: 'Circular Quay', lat: -33.8608, lon: 151.2106, dist: 900 },
+  { name: 'Darling Harbour', lat: -33.8715, lon: 151.2000, dist: 1600 },
+  { name: 'Hyde Park & St Mary\'s', lat: -33.8725, lon: 151.2120, dist: 1300 },
+  { name: 'Central Station', lat: -33.8832, lon: 151.2060, dist: 1400 },
+  { name: 'SCG & Moore Park', lat: -33.8916, lon: 151.2246, dist: 1400 },
+  { name: 'Cockatoo Island', lat: -33.8475, lon: 151.1715, dist: 1400 },
   { name: 'Luna Park', lat: -33.8478, lon: 151.2097, dist: 800 },
   { name: 'Barangaroo', lat: -33.8636, lon: 151.2016, dist: 1500 },
   { name: 'Pyrmont & Anzac Bridge', lat: -33.8693, lon: 151.1860, dist: 1800 },
@@ -152,9 +154,11 @@ window.addEventListener('resize', () => {
 
 // --- Frame loop -----------------------------------------------------------
 const timer = new THREE.Clock();
+let frameCount = 0;
 
 function frame() {
   requestAnimationFrame(frame);
+  frameCount++;
   const dt = Math.min(timer.getDelta(), 0.1);
 
   if (playing) {
@@ -169,7 +173,9 @@ function frame() {
     if (flyState.t >= 1) flyState.active = false;
   }
 
-  for (const u of updatables) u.userData.update?.(dt, dayCycle, scene);
+  // Every top-level scene object may carry an update hook; walking the
+  // dozen children directly beats keeping a registration list in sync.
+  for (const u of scene.children) u.userData.update?.(dt, dayCycle, scene);
   controls.update();
   renderer.render(scene, camera);
 }
@@ -236,6 +242,23 @@ window.addEventListener('x-debug', (e) => {
           .then((r) => { dbgOut.textContent = JSON.stringify('saved ' + r.status); });
       }, 'image/png');
       out = 'saving';
+    } else if (d.cmd === 'fw') {
+      const lm = scene.getObjectByName('landmarks');
+      const fw = lm && lm.getObjectByName('fireworks');
+      if (!fw) out = 'no fireworks group';
+      else {
+        // {pump: N} fast-forwards N thirtieths of a second through the real
+        // update path — preview drivers' rAF only fires while painting, so
+        // per-frame animation barely advances between tool calls.
+        for (let i = 0; i < (d.pump || 0); i++) lm.userData.update(1 / 30, dayCycle);
+        out = {
+          frames: frameCount,
+          lmTicks: lm.userData.ticks,
+          fw: fw.userData.dbg ? fw.userData.dbg() : 'no dbg',
+          visible: fw.visible,
+          hour: dayCycle.hour,
+        };
+      }
     } else if (d.cmd === 'pick') {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(d.ndc[0], d.ndc[1]), camera);

@@ -43,6 +43,11 @@ const LANDMARKS = [
   // Inner suburbs (absolute module: Finger Wharf yachts, Anzac Bridge +
   // silos, Fish Market, Sydney Uni quadrangle, stations, St Stephen's).
   ['./innersuburbs.js', 'createInnerSuburbs', -33.8523, 151.2108, 0, 0],
+  // City extras (absolute module: Circular Quay wharves, Central clock
+  // tower, St Mary's, Pyrmont Bridge, SCG, White Bay, Cockatoo Island).
+  ['./city.js', 'createCityExtras', -33.8523, 151.2108, 0, 0],
+  // Midnight fireworks easter egg (drag the slider to 00:00).
+  ['./fireworks.js', 'createFireworks', -33.8523, 151.2108, 0, 0],
 ];
 
 export async function build(ctx) {
@@ -68,8 +73,21 @@ export async function build(ctx) {
     })
   );
 
+  // One broken landmark must not stall the rest (same philosophy as module
+  // loading above): warn once and drop it from the animation list.
+  const dead = new Set();
+  group.userData.ticks = 0;
   group.userData.update = (dt, dayCycle) => {
-    for (const a of animated) a.userData.update(dt);
+    group.userData.ticks++;
+    for (const a of animated) {
+      if (dead.has(a)) continue;
+      try {
+        a.userData.update(dt, dayCycle);
+      } catch (err) {
+        dead.add(a);
+        console.warn(`[landmarks] ${a.name || '?'} update disabled:`, err.message);
+      }
+    }
     for (const l of lit) l.userData.setNight(dayCycle.nightFactor);
   };
   return group;

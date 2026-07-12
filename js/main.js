@@ -177,6 +177,20 @@ function frame() {
   // dozen children directly beats keeping a registration list in sync.
   for (const u of scene.children) u.userData.update?.(dt, dayCycle, scene);
   controls.update();
+
+  // Depth precision: a fixed near=2 against far=120000 starves the depth
+  // buffer at city-wide zooms (seabed banding through the water plane, road
+  // shimmer). Scale near with the view distance instead; the camera's ground
+  // clearance is at least ~0.031x its target distance (maxPolarAngle), so
+  // 0.015x never clips terrain.
+  const near = THREE.MathUtils.clamp(
+    camera.position.distanceTo(controls.target) * 0.015, 2, 400
+  );
+  if (Math.abs(near - camera.near) > camera.near * 0.05) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
+  }
+
   renderer.render(scene, camera);
 }
 

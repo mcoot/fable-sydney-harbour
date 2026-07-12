@@ -8,8 +8,11 @@ import { loadHeightfield } from './heightfield.js';
 // By class: motorway, major, secondary, tertiary, minor street,
 // pedestrian mall, walking path/steps/trail.
 const WIDTH = [19, 13, 10, 7.5, 5.5, 8, 2.2];
-const LIFT = 0.55; // metres above terrain (z-fighting)
-const MAX_SEG = 70; // subdivide long segments to follow terrain
+const LIFT = 0.45; // metres above terrain (z-fighting)
+// Subdivide long segments to follow the terrain: sampling coarser than the
+// 48 m heightmap cells lets ribbons cut straight through ridges between
+// sample points.
+const MAX_SEG = 24;
 
 // Bridge corridors where a custom landmark model supplies the deck and
 // approaches, so motorway/primary ways there would duplicate it (a fat
@@ -39,7 +42,10 @@ function inBridgeCorridor([x, z]) {
   return false;
 }
 
-function buildRibbons(roads, hf, color, opacity = 1) {
+// `offset` staggers polygonOffset per class so overlapping ribbons (a street
+// tee-ing into an arterial, a path crossing a road) resolve deterministically
+// instead of z-fighting — higher offset draws on top.
+function buildRibbons(roads, hf, color, offset = 2, opacity = 1) {
   const verts = [];
   const idx = [];
   const piers = []; // [x, deckY, z] under long water crossings
@@ -164,8 +170,8 @@ function buildRibbons(roads, hf, color, opacity = 1) {
     transparent: opacity < 1,
     opacity,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -offset,
+    polygonOffsetUnits: -offset,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
@@ -199,14 +205,15 @@ export async function build(ctx) {
     fetch('data/arterials.json').then((r) => r.json()),
   ]);
 
-  // Arterials: majors only, muted.
-  group.add(buildRibbons(art.roads, hf, 0x4c4f55));
+  // Arterials: majors only, muted. Covers the whole extent — the detail
+  // extracts carry the same class-0/1 ways, so drawing those too would put
+  // two identical coplanar ribbons on top of each other (z-fight shimmer).
+  group.add(buildRibbons(art.roads, hf, 0x4c4f55, 2));
   // Detail areas: full street grid, slightly lighter.
-  group.add(buildRibbons(detail.roads.filter((r) => r.c >= 2 && r.c <= 4), hf, 0x585b60));
-  group.add(buildRibbons(detail.roads.filter((r) => r.c < 2), hf, 0x4c4f55));
+  group.add(buildRibbons(detail.roads.filter((r) => r.c >= 2 && r.c <= 4), hf, 0x585b60, 3));
   // Pedestrian malls and walking paths: warm paving tones.
-  group.add(buildRibbons(detail.roads.filter((r) => r.c === 5), hf, 0x8b8577));
-  group.add(buildRibbons(detail.roads.filter((r) => r.c === 6), hf, 0x93876e));
+  group.add(buildRibbons(detail.roads.filter((r) => r.c === 5), hf, 0x8b8577, 4));
+  group.add(buildRibbons(detail.roads.filter((r) => r.c === 6), hf, 0x93876e, 5));
 
   return group;
 }

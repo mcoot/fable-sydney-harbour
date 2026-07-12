@@ -57,13 +57,19 @@ export function createWater() {
 
       void main() {
         vec3 base = mix(uDayColor, uNightColor, uNight);
-        vec3 n = waveNormal(vWorld.xz, uTime);
+        float dist = distance(cameraPosition, vWorld);
+        // Ripples are ~140 m features: once a pixel covers that, the
+        // sin-field aliases into diagonal moire stripes. Flatten the normal
+        // toward calm water with distance so the far ocean stays clean.
+        float ripple = 1.0 - smoothstep(2500.0, 10000.0, dist);
+        vec3 n = normalize(mix(vec3(0.0, 1.0, 0.0), waveNormal(vWorld.xz, uTime), ripple));
         vec3 viewDir = normalize(cameraPosition - vWorld);
         vec3 sunDir = normalize(uSunDir);
 
-        // Specular sun glitter.
+        // Specular sun glitter (fades with the ripples; a flat far ocean
+        // would otherwise show one giant mirror highlight).
         vec3 halfV = normalize(viewDir + sunDir);
-        float spec = pow(max(dot(n, halfV), 0.0), 140.0) * (1.0 - uNight * 0.55);
+        float spec = pow(max(dot(n, halfV), 0.0), 140.0) * (1.0 - uNight * 0.55) * (0.15 + 0.85 * ripple);
 
         // Fresnel-ish brightening at grazing angles.
         float fres = pow(1.0 - max(dot(viewDir, vec3(0.0, 1.0, 0.0)), 0.0), 3.0);
@@ -73,7 +79,6 @@ export function createWater() {
         // Subtle ripple shading.
         col *= 0.92 + 0.08 * max(dot(n, sunDir), 0.0);
 
-        float dist = distance(cameraPosition, vWorld);
         float fog = smoothstep(uFogNear, uFogFar, dist);
         col = mix(col, uFogColor, fog);
         gl_FragColor = vec4(col, 1.0);

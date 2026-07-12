@@ -68,12 +68,19 @@ flag; route geometry follows the real tracks).
 ## Runtime modules (`js/`)
 
 `main.js` sets up renderer/camera/MapControls/HUD and dynamically
-imports world modules — a broken module logs a warning instead of
+imports world modules. The camera near plane scales with the view
+distance each frame (0.015×, clamped 2–400 m): a fixed near=2 against
+far=120000 starves the depth buffer at city-wide zooms (seabed banding
+through the water plane, road shimmer) — a broken module logs a warning instead of
 taking the scene down. Each module exports `build(ctx)` and may attach
 `userData.update(dt, dayCycle, scene)` for per-frame work.
 
-- `heightfield.js` — singleton fetch of the heightmap; bilinear
-  `heightAt(x,z)` shared by terrain/roads/buildings. On load it applies
+- `heightfield.js` — singleton fetch of the heightmap; `heightAt(x,z)`
+  shared by terrain/roads/buildings interpolates over the same
+  two-triangle quad split terrain.js renders (`heightsample.js`, also
+  used by the validator) — bilinear sampling drifts metres from the
+  rendered triangles on curved 48 m cells, which read as ribbons/props
+  clipping into the ground. On load it applies
   `terrainedits.js`: hand-authored flatten pads (rotated rects + smooth
   blend aprons) fixing DEM artefacts at landmark sites — Bennelong Point
   (the Opera House was baked in as a 23 m hill), the St Patrick's terrace,
@@ -91,8 +98,14 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   grain, plus an olive/deep-green hue drift on vegetation) so the ground
   has tonal texture at every zoom despite the 48 m grid.
 - `water.js` — one large plane at y=0 with a cheap ripple/specular
-  shader; the coastline is wherever terrain dips below it.
-- `roads.js` — per-class merged ribbon geometry draped on the terrain;
+  shader; the coastline is wherever terrain dips below it. Ripples and
+  sun glitter fade out past ~2.5 km so the ~140 m wave field doesn't
+  alias into moiré stripes at map zooms.
+- `roads.js` — per-class merged ribbon geometry draped on the terrain
+  (subdivided finer than the 48 m heightmap cells; per-class
+  polygonOffset stagger so junctions/crossings between classes don't
+  z-fight; the detail extracts' class-0/1 ways are *not* drawn — they
+  duplicate `arterials.json` exactly);
   water crossings interpolate between shore heights (bridges); long
   crossings (≥150 m, classes 0-2) get a gentle navigation arch, and
   crossings ≥80 m grow instanced piers every ~64 m (middle third left
@@ -112,9 +125,12 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   before the mapped tunnel — cars hide on tunnel-flagged segments.
   Dev hooks: x-debug `trains` (positions) and `train-set` (jump a train
   to a cycle fraction).
-- `buildings.js` — one merged extrusion mesh for OSM footprints +
-  60k-instance box mesh for procedural suburbs (density falls off with
-  distance from the CBD; slope/water/bushland excluded); towers over 55 m
+- `buildings.js` — one merged extrusion mesh for OSM footprints
+  (terrain probed along the whole outline: roof relative to the highest
+  sample, walls extended below the lowest) + 60k-instance box mesh for
+  procedural suburbs (density falls off with distance from the CBD;
+  slope/water/bushland excluded; each box grounded on its four rotated
+  corners); towers over 55 m
   get instanced rooftop plant rooms. Facade windows via an
   `onBeforeCompile` shader patch (`addWindowEmissive`): a world-space
   4 m-bay/3.5 m-storey pane grid on wall-ish faces darkens facades toward

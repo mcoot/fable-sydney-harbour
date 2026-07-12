@@ -187,6 +187,8 @@ export async function build(ctx) {
         }
       }
 
+      // Quad split (diagonal (c+1,r)-(c,r+1)) must match heightsample.js,
+      // which interpolates over these exact triangles.
       const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
       let q = 0;
       for (let r = 0; r < nz - 1; r++) {

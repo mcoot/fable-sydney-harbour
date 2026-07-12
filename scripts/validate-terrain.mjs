@@ -11,6 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { toLocal } from '../js/geo.js';
 import { applyTerrainEdits } from '../js/terrainedits.js';
+import { makeSurfaceSampler } from '../js/heightsample.js';
 
 const meta = JSON.parse(readFileSync('data/heightmap.json', 'utf8'));
 const grid = new Int16Array(readFileSync('data/heightmap.bin').buffer.slice(0));
@@ -19,16 +20,8 @@ const dx = (maxX - minX) / (w - 1);
 const dz = (maxZ - minZ) / (h - 1);
 applyTerrainEdits(grid, { w, h, minX, minZ, dx, dz });
 
-function heightAt(x, z) {
-  const fx = (x - minX) / dx;
-  const fz = (z - minZ) / dz;
-  const c = Math.max(0, Math.min(w - 2, Math.floor(fx)));
-  const r = Math.max(0, Math.min(h - 2, Math.floor(fz)));
-  const tx = Math.max(0, Math.min(1, fx - c));
-  const tz = Math.max(0, Math.min(1, fz - r));
-  return (grid[r * w + c] * (1 - tx) + grid[r * w + c + 1] * tx) * (1 - tz)
-    + (grid[(r + 1) * w + c] * (1 - tx) + grid[(r + 1) * w + c + 1] * tx) * tz;
-}
+// Same triangle-consistent sampler the runtime uses (heightfield.js).
+const heightAt = makeSurfaceSampler(grid, { w, h, minX, minZ, dx, dz });
 
 // Approximate footprint radius (m) per landmark factory, for the disc probe.
 const FOOTPRINT = {
@@ -68,6 +61,10 @@ const SLOPE_OK = new Set([
   // buries the (unseen) base. Checked visually 2026-07.
   'createSydneyTower',
   'createBluesPointTower',
+  // Headland-tip mast: the ring sits on the shore, the 48 m-cell hill rises
+  // right behind it — the disc probe catches that hill. Checked visually
+  // 2026-07 (triangle-consistent sampler).
+  'createBradleysHead',
 ]);
 
 // Parse the LANDMARKS table from index.js (rows of the form

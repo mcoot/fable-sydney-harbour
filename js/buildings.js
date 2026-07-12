@@ -18,6 +18,22 @@ function rand(seed) {
 
 const FACADES = [0xb9b2a4, 0xa8a49c, 0xc4bfb0, 0x9aa0a8, 0x8f959e, 0xcfc9b8, 0x7d838c];
 
+// Base/top for a procedural box footprint (centre x/z, y-rotation ang,
+// size wx/wz, height hgt): probe the terrain under all four rotated corners
+// so the base sits under the lowest and the roof rides above the highest.
+function groundBox(hf, x, z, yCentre, ang, wx, wz, hgt) {
+  const ca = Math.cos(ang);
+  const sa = Math.sin(ang);
+  let yMin = yCentre;
+  let yMax = yCentre;
+  for (const [ux, uz] of [[wx, wz], [wx, -wz], [-wx, wz], [-wx, -wz]]) {
+    const g = hf.heightAt(x + (ux * ca + uz * sa) / 2, z + (uz * ca - ux * sa) / 2);
+    if (g < yMin) yMin = g;
+    if (g > yMax) yMax = g;
+  }
+  return [yMin - 0.4, yMax + hgt];
+}
+
 // Facade windows: a 4 m bay x 3.5 m storey pane grid derived from world
 // position, on wall-ish faces only (world normal near-horizontal).
 // - By day the panes darken the facade toward a cool glass tone, so
@@ -118,15 +134,22 @@ export async function build(ctx) {
     for (const [x, z] of poly) { cx += x; cz += z; }
     cx /= poly.length;
     cz /= poly.length;
-    // Sample terrain over the whole footprint: the roof sits relative to the
-    // highest corner so sloped sites never swallow the building, and walls
-    // extend below the lowest corner so no gap opens downhill.
+    // Sample terrain along the whole footprint outline, subdivided finer
+    // than the 48 m heightmap cells (corner-only sampling misses terrain
+    // bulges mid-edge): the roof sits relative to the highest sample so
+    // sloped sites never swallow the building, and walls extend below the
+    // lowest sample so no gap opens downhill.
     let gMin = hf.heightAt(cx, cz);
     let gMax = gMin;
-    for (const [x, z] of poly) {
-      const g = hf.heightAt(x, z);
-      if (g < gMin) gMin = g;
-      if (g > gMax) gMax = g;
+    for (let i = 0; i < poly.length; i++) {
+      const [x0, z0] = poly[i];
+      const [x1, z1] = poly[(i + 1) % poly.length];
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 24));
+      for (let s2 = 0; s2 < steps; s2++) {
+        const g = hf.heightAt(x0 + ((x1 - x0) * s2) / steps, z0 + ((z1 - z0) * s2) / steps);
+        if (g < gMin) gMin = g;
+        if (g > gMax) gMax = g;
+      }
     }
     if (gMax <= 0.5) continue; // never build in the water
 
@@ -274,10 +297,13 @@ export async function build(ctx) {
       : 12 + rng2() * 18; // houses vs flats
     const wx = 9 + rng2() * 9;
     const wz = 9 + rng2() * 9;
-    // lift by local slope so the uphill side isn't buried
-    v.set(x, y + slope * 9 + hgt / 2 - 0.8, z);
-    q.setFromAxisAngle(up, rng2() * Math.PI);
-    s.set(wx, hgt, wz);
+    const ang = rng2() * Math.PI;
+    // Ground the box on its actual rotated corners: base under the lowest,
+    // roof relative to the highest, so neither side buries or floats.
+    const [yBase, yTop] = groundBox(hf, x, z, y, ang, wx, wz, hgt);
+    v.set(x, (yBase + yTop) / 2, z);
+    q.setFromAxisAngle(up, ang);
+    s.set(wx, yTop - yBase, wz);
     m.compose(v, q, s);
     inst.setMatrixAt(placed, m);
     cCol.setHex(FACADES[Math.floor(rng2() * FACADES.length)]).multiplyScalar(0.9 + rng2() * 0.2);
@@ -393,9 +419,13 @@ export async function build(ctx) {
       // headlands stay low-rise
       const isHouse = rng2() < (dCBD < 4.5 ? 0.93 : 0.985);
       const hgt = isHouse ? 3.8 + rng2() * 3.4 : 10 + rng2() * 8;
-      v.set(jx, y + slope * 7 + hgt / 2 - 0.8, jz);
-      q.setFromAxisAngle(up, rng2() * Math.PI);
-      s.set(8 + rng2() * 4.5, hgt, 8 + rng2() * 4.5);
+      const wx = 8 + rng2() * 4.5;
+      const wz = 8 + rng2() * 4.5;
+      const ang = rng2() * Math.PI;
+      const [yBase, yTop] = groundBox(hf, jx, jz, y, ang, wx, wz, hgt);
+      v.set(jx, (yBase + yTop) / 2, jz);
+      q.setFromAxisAngle(up, ang);
+      s.set(wx, yTop - yBase, wz);
       m.compose(v, q, s);
       infill.setMatrixAt(placedI, m);
       cCol.setHex(FACADES[Math.floor(rng2() * FACADES.length)]).multiplyScalar(0.9 + rng2() * 0.2);

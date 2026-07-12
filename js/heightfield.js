@@ -1,6 +1,7 @@
 // Shared access to the baked heightmap grid (data/heightmap.bin).
 // Singleton promise so terrain, buildings and roads all reuse one fetch.
 import { applyTerrainEdits } from './terrainedits.js';
+import { makeSurfaceSampler } from './heightsample.js';
 
 let promise = null;
 
@@ -17,19 +18,8 @@ export function loadHeightfield() {
       const dz = (maxZ - minZ) / (h - 1);
       applyTerrainEdits(grid, { w, h, minX, minZ, dx, dz });
 
-      function heightAt(x, z) {
-        const fx = (x - minX) / dx;
-        const fz = (z - minZ) / dz;
-        const c = Math.max(0, Math.min(w - 2, Math.floor(fx)));
-        const r = Math.max(0, Math.min(h - 2, Math.floor(fz)));
-        const tx = Math.max(0, Math.min(1, fx - c));
-        const tz = Math.max(0, Math.min(1, fz - r));
-        const h00 = grid[r * w + c];
-        const h10 = grid[r * w + c + 1];
-        const h01 = grid[(r + 1) * w + c];
-        const h11 = grid[(r + 1) * w + c + 1];
-        return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
-      }
+      // Matches the rendered terrain triangles exactly (see heightsample.js).
+      const heightAt = makeSurfaceSampler(grid, { w, h, minX, minZ, dx, dz });
 
       // Raw (non-interpolated) sample — exact land/water truth per cell.
       function rawAt(x, z) {

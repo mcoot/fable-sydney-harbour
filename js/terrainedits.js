@@ -36,6 +36,11 @@ export const TERRAIN_EDITS = [
   { name: 'botanicPond', lat: -33.86420, lon: 151.21660, rot: 0, hw: 50, hd: 34, y: 11.5, blend: 40 },
   { name: 'victoriaParkLake', lat: -33.88690, lon: 151.19130, rot: 0, hw: 42, hd: 30, y: 32, blend: 35 },
   { name: 'busbysPond', lat: -33.89950, lon: 151.23200, rot: 0, hw: 36, hd: 56, y: 36.5, blend: 40 },
+  // Sydney Airport main runway (landmarks/airport.js): the real 16R/34L is
+  // reclaimed land jutting into Botany Bay, which the bake leaves as water.
+  // Fill one level strip along the true alignment so the runway, taxiway
+  // and jets have ground; the bay around it stays water (blend only lowers).
+  { name: 'airportRunway', lat: -33.9518, lon: 151.1722, rot: 163, hw: 130, hd: 1980, y: 3, blend: 140, fill: true },
 ];
 
 // Flatten the Int16 height grid in place. Shared by the runtime heightfield

@@ -203,6 +203,22 @@ taking the scene down. Each module exports `build(ctx)` and may attach
   drops the OSM stand ring and keeps nature.js trees off the field),
   the White Bay Power Station chimneys and the Cockatoo Island cranes
   + slipway.
+  `landmarks/cruiseship.js` — a 210 m liner on a ferry-style patrol: long
+  dwell at the Overseas Passenger Terminal, out past the Opera House and
+  through the Heads, a hold at sea, and back (waypoints water-checked
+  against the baked grid; window bands glow at night).
+  `landmarks/airport.js` — Sydney Airport: the 16R/34L runway on its real
+  reclaimed alignment into Botany Bay (ground from the terrainedits.js
+  `airportRunway` fill pad; the blind house scatter now respects
+  LANDMARK_CLEARANCES, which gained two airport circles), terminal,
+  tower, night edge lights, and three red-tailed jets on a staggered
+  landing loop over the bay.
+  `landmarks/bats.js` — dusk easter egg: ~750 flying foxes (one Points
+  cloud, stylised size like the trains/whale) stream west from the
+  Botanic Gardens colony between ~18:15 and ~20:45.
+  The Opera House hides a second show: between 21:00 and 23:00 the sails
+  run a Vivid-style colour wash (update() records the clock, setNight()
+  paints — index.js calls them in that order each frame).
   `landmarks/fireworks.js` is the midnight easter egg: drag the time
   slider into 23:50–00:15 and the Harbour Bridge runs its NYE show —
   shell bursts above the arch and the golden waterfall off the deck,

@@ -458,15 +458,37 @@ export function createOperaHouse() {
   const glassMats = [mats.glass];
   const shellMats = [mats.shellOuter, mats.shellInner, mats.rim];
 
+  // Vivid easter egg 🎨 — drag the slider into 21:00–23:00 and the sails run
+  // a slow colour wash (the outer and inner shells offset in hue, like the
+  // festival projections). update() only records the clock; setNight() runs
+  // after it each frame (landmarks/index.js order) and paints accordingly.
+  let vividT = 0;
+  let hour = 13;
+  group.userData.update = (dt, dayCycle) => {
+    vividT += dt;
+    if (dayCycle) hour = dayCycle.hour;
+  };
+
   group.userData.setNight = (f) => {
     const k = THREE.MathUtils.clamp(f, 0, 1);
     for (const m of glassMats) {
       m.emissive.setHex(0xffb060);
       m.emissiveIntensity = k * 1.4;
     }
-    for (const m of shellMats) {
-      m.emissive.setHex(0x3a5a7a);
-      m.emissiveIntensity = k * 0.18;
+    const vivid = Math.max(0, Math.min((hour - 21) * 4, (23 - hour) * 4, 1));
+    if (vivid > 0) {
+      const hue = (vividT * 0.022) % 1;
+      mats.shellOuter.emissive.setHSL(hue, 0.85, 0.5);
+      mats.shellOuter.emissiveIntensity = k * 0.18 * (1 - vivid) + 1.0 * vivid;
+      mats.shellInner.emissive.setHSL((hue + 0.22) % 1, 0.85, 0.45);
+      mats.shellInner.emissiveIntensity = k * 0.18 * (1 - vivid) + 0.8 * vivid;
+      mats.rim.emissive.setHSL((hue + 0.1) % 1, 0.7, 0.4);
+      mats.rim.emissiveIntensity = k * 0.18 * (1 - vivid) + 0.6 * vivid;
+    } else {
+      for (const m of shellMats) {
+        m.emissive.setHex(0x3a5a7a);
+        m.emissiveIntensity = k * 0.18;
+      }
     }
   };
   group.userData.setNight(0);

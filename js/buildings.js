@@ -242,6 +242,13 @@ export async function build(ctx) {
     const se = toLocal(a.minLat, a.maxLon);
     return { minX: nw.x, maxX: se.x, minZ: nw.z, maxZ: se.z };
   });
+  // Landmark models own their clearance circles even outside the detail
+  // boxes (the airport most of all — its precinct would otherwise fill
+  // with scattered houses).
+  const CLEARANCES = LANDMARK_CLEARANCES.map(({ lat, lon, r }) => {
+    const p = toLocal(lat, lon);
+    return { x: p.x, z: p.z, r2: r * r };
+  });
   const rng2 = rand(1234);
   const houseGeo = new THREE.BoxGeometry(1, 1, 1);
   const houseMat = new THREE.MeshStandardMaterial({
@@ -269,6 +276,7 @@ export async function build(ctx) {
     const y = hf.heightAt(x, z);
     if (y <= 1 || y > 170) continue; // water or high bushland
     if (DETAIL_BOXES.some((b) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ)) continue;
+    if (CLEARANCES.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.r2)) continue;
 
     // density: falls off with distance from the two CBDs (Sydney and
     // Parramatta); bushland (national parks, steep ground) thins hard

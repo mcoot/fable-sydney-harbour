@@ -102,4 +102,8 @@ export const LANDMARK_CLEARANCES = [
   { lat: -33.82000, lon: 151.28620, r: 240 }, // Quarantine Station
   { lat: -33.85670, lon: 151.28500, r: 40 },  // Macquarie Lighthouse
   { lat: -33.84114, lon: 151.23754, r: 100 }, // Taronga wharf precinct
+  // Sydney Airport (landmarks/airport.js): keeps the blind house scatter off
+  // the runway/terminal precinct (it sits outside every detail box).
+  { lat: -33.94000, lon: 151.17000, r: 1250 },
+  { lat: -33.96200, lon: 151.17900, r: 1100 },
 ];

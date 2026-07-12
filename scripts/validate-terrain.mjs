@@ -46,6 +46,9 @@ const FOOTPRINT = {
   createNorthShore: -1,
   createInnerSuburbs: -1,
   createFerries: -1,
+  createCruiseShip: -1, // water route; waypoints checked at authoring time
+  createAirport: -1, // terrain-follows; runway pad via terrainedits.js
+  createBats: -1, // airborne
 };
 
 // Models that deliberately hug a slope or tuck under a cliff: the disc probe

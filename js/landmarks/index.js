@@ -46,6 +46,15 @@ const LANDMARKS = [
   // City extras (absolute module: Circular Quay wharves, Central clock
   // tower, St Mary's, Pyrmont Bridge, SCG, White Bay, Cockatoo Island).
   ['./city.js', 'createCityExtras', -33.8523, 151.2108, 0, 0],
+  // Cruise liner: dwells at the Overseas Passenger Terminal, sails out
+  // through the Heads and back (absolute route module, like ferries.js).
+  ['./cruiseship.js', 'createCruiseShip', -33.8523, 151.2108, 0, 0],
+  // Sydney Airport: runway on the Botany Bay reclaimed strip + jets on
+  // final approach (absolute; ground pad via terrainedits.js).
+  ['./airport.js', 'createAirport', -33.8523, 151.2108, 0, 0],
+  // Dusk easter egg: flying foxes stream west from the Botanic Gardens
+  // between ~18:15 and ~20:45.
+  ['./bats.js', 'createBats', -33.8523, 151.2108, 0, 0],
   // Midnight fireworks easter egg (drag the slider to 00:00).
   ['./fireworks.js', 'createFireworks', -33.8523, 151.2108, 0, 0],
 ];

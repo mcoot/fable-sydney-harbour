@@ -273,6 +273,22 @@ window.addEventListener('x-debug', (e) => {
           hour: dayCycle.hour,
         };
       }
+    } else if (d.cmd === 'bats') {
+      const b = scene.getObjectByName('flyingFoxes');
+      const pts = b?.children[0];
+      if (!b) out = 'no group';
+      else {
+        const arr = pts.geometry.attributes.position.array;
+        const v = new THREE.Vector3();
+        const onscreen = [];
+        for (let i = 0; i < arr.length / 3; i++) {
+          v.set(arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]).project(camera);
+          if (v.x > -1 && v.x < 1 && v.y > -1 && v.y < 1 && v.z < 1) {
+            onscreen.push([Math.round((v.x + 1) / 2 * 100), Math.round((1 - v.y) / 2 * 100)]);
+          }
+        }
+        out = { visible: b.visible, opacity: pts.material.opacity, onscreen: onscreen.length, sample: onscreen.slice(0, 8) };
+      }
     } else if (d.cmd === 'pick') {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(d.ndc[0], d.ndc[1]), camera);
